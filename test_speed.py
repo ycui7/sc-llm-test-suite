@@ -46,8 +46,14 @@ def run_benchy(args, tmp_json, concurrency):
     benchy = next((c for c in BENCHY_CANDIDATES if c and os.path.exists(c)), None)
     if not benchy:
         return None
+    # benchy appends /chat/completions to base-url verbatim; vLLM's Rust
+    # frontend serves ONLY /v1-prefixed routes (Python frontends also served
+    # un-prefixed). Normalize so warmup does not 404. (2026-12-04 qwen4 lane)
+    benchy_base = args.base_url.rstrip("/")
+    if not benchy_base.endswith("/v1"):
+        benchy_base += "/v1"
     cmd = [benchy,
-           "--base-url", args.base_url,
+           "--base-url", benchy_base,
            "--model", args.model,
            "--served-model-name", args.model,
            "--api-key", args.api_key or "EMPTY",
@@ -59,6 +65,18 @@ def run_benchy(args, tmp_json, concurrency):
            "--concurrency", *[str(c) for c in concurrency],
            "--format", "json",
            "--save-result", tmp_json]
+    tok = os.environ.get("QC_BENCHY_TOKENIZER")  # local tokenizer dir for
+    if tok:                                       # served names absent on HF
+        cmd += ["--tokenizer", tok]
+    # Fleet standing rule (user 2026-11-27): bench tg on a CODE corpus, not
+    # llama-benchy's default Sherlock Holmes prose. Spec-decode acceptance on
+    # prose/synthetic prompts understates code/JSON speed (glm53f-exl3: benchy
+    # tg c1 32.6 vs kit code number 56.6 on the same engine). Corpus built +
+    # served by ~/workspace/bench-corpus (unit bench-corpus-server.service).
+    book = os.environ.get("QC_BENCHY_BOOK_URL",
+                          "http://msi-b850p.tail689390.ts.net:8078/code-corpus.txt")
+    if book:
+        cmd += ["--book-url", book]
     print("running: " + " ".join(cmd), flush=True)
     proc = subprocess.run(cmd, capture_output=True, text=True,
                           timeout=args.benchy_timeout)
