@@ -289,11 +289,11 @@ def main():
     p.add_argument("--story", choices=["auto", "off"], default="auto",
                    help="haystack background: auto = public-domain novels "
                         "(rule 2); off = legacy random filler (A/B only)")
-    p.add_argument("--reasoning-effort", default=None,
-                   help="send reasoning_effort=<val> top-level (engines that "
-                        "ignore chat_template_kwargs.enable_thinking, e.g. "
-                        "TensorFold EXL3; use 'none' to stop silent thinking "
-                        "stalling the SSE stream)")
+    p.add_argument("--reasoning-effort", default="low",
+                   help="reasoning effort for thinking ON (default: 'low'; sent both "
+                        "in chat_template_kwargs and top-level for cross-engine compat)")
+    p.add_argument("--temperature", type=float, default=1.0,
+                   help="sampling temperature (default: 1.0; greedy 0.0 is illegitimate)")
     p.add_argument("--idle-stall-s", type=float, default=300.0,
                    help="fail a turn if no SSE chunk arrives within this many seconds")
     p.add_argument("--dry-run", action="store_true",
@@ -421,7 +421,9 @@ def main():
     prev_in = measured_pt
     prev_out = 0
     _ctk = ({"enable_thinking": False} if args.no_thinking
-            else {"enable_thinking": True, "preserve_thinking": True})
+            else {"enable_thinking": True, "preserve_thinking": True,
+                  **({"reasoning_effort": args.reasoning_effort}
+                     if args.reasoning_effort is not None else {})})
     nudge_text = ("Continue the list exactly where you stopped. "
                   "Output ONLY remaining '<word>: <number>' lines, "
                   "one per line, nothing else.")
@@ -452,7 +454,8 @@ def main():
             _kw["reasoning_effort"] = args.reasoning_effort
         try:
             out = stream_chat(args.base_url, args.api_key, args.model,
-                              messages, max_tokens=budget, temperature=0.0,
+                              messages, max_tokens=budget,
+                              temperature=args.temperature,
                               # The --timeout flag must govern the STREAM path too:
                               # grading 2048 needles emits 81,920 tokens, which at
                               # ~10-15 tok/s at 512K context needs ~1.5-2.5 h. The

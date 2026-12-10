@@ -33,12 +33,14 @@ class StreamStall(Exception):
 
 
 def stream_chat(base_url, api_key, model, messages, max_tokens=32768,
-                timeout=3600.0, temperature=0.0, idle_stall_s=300.0,
+                timeout=3600.0, temperature=None, idle_stall_s=300.0,
                 extra=None, **kwargs):
     url = openai_base(base_url) + "/chat/completions"
     payload = {"model": model, "messages": messages,
-               "max_tokens": max_tokens, "temperature": temperature,
+               "max_tokens": max_tokens,
                "stream": True, "stream_options": {"include_usage": True}}
+    if temperature is not None:
+        payload["temperature"] = temperature
     if extra:
         payload.update(extra)
     payload.update(kwargs)
