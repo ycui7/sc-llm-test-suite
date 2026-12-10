@@ -20,12 +20,68 @@ Design (ungamable + no false fails):
 Usage: python3 test_prefix_cache.py [--base-url URL] [--model ID] [--tokens 4096]
 """
 import random
+import re
 import time
 import uuid
 
 from qc_common import make_arg_parser, resolve_model, openai_base, Result
 import json
 import urllib.request
+
+
+def _origin(base_url):
+    b = openai_base(base_url)
+    return b[:-3] if b.endswith("/v1") else b
+
+
+def probe_offload_state(base_url, api_key="", timeout=10.0):
+    """Detect whether the engine has KV cache offload (HiCache / NIXL / L3) and
+    read its policy + backup token counters. Returns None if no offload exists."""
+    origin = _origin(base_url)
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    info = {}
+    for path in ("/server_info", "/get_server_info"):
+        try:
+            req = urllib.request.Request(origin + path, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                info = json.loads(resp.read())
+                break
+        except Exception:
+            continue
+
+    metrics_text = ""
+    try:
+        req = urllib.request.Request(origin + "/metrics", headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            metrics_text = resp.read().decode("utf-8", errors="replace")
+    except Exception:
+        pass
+
+    def _sum_metric(pattern):
+        vals = [float(m.group(1)) for m in re.finditer(pattern, metrics_text, re.M)]
+        return sum(vals) if vals else None
+
+    ram_kv = _sum_metric(
+        r'^sglang:hicache_backup_tokens_total\{[^}]*pool="kv"[^}]*\}\s+([0-9eE.+\-]+)$'
+    )
+    l3_tok = _sum_metric(
+        r'^sglang:backuped_tokens_total\{[^}]*storage_backend="[^"]+"[^}]*\}\s+([0-9eE.+\-]+)$'
+    )
+    enabled = bool(
+        info.get("enable_hierarchical_cache")
+        or info.get("hicache_storage_backend")
+        or ram_kv is not None
+        or l3_tok is not None
+    )
+    if not enabled:
+        return None
+    return {
+        "enable_hierarchical_cache": info.get("enable_hierarchical_cache"),
+        "hicache_write_policy": info.get("hicache_write_policy"),
+        "hicache_storage_backend": info.get("hicache_storage_backend"),
+        "ram_kv_backup_tokens": ram_kv,
+        "l3_backup_tokens": l3_tok,
+    }
 
 
 def call_stream(base_url, api_key, model, messages, max_tokens, timeout):
@@ -82,9 +138,17 @@ def main():
              f"about it later. SEQUENCE: {filler} END. How many tokens were there?"}]
 
     r = Result("prefix-cache")
+    offload_samples = []
+    offload_0 = probe_offload_state(args.base_url, args.api_key)
+    if offload_0 is not None:
+        offload_samples.append(offload_0)
+        print(f"  offload detected: policy={offload_0['hicache_write_policy']} "
+              f"backend={offload_0['hicache_storage_backend']} "
+              f"ram_kv={offload_0['ram_kv_backup_tokens']} "
+              f"l3={offload_0['l3_backup_tokens']}")
     try:
         runs = []
-        for _ in range(3):
+        for idx in range(3):
             ttft, usage = call_stream(args.base_url, args.api_key, args.model,
                                       msgs, max_tokens=256, timeout=args.timeout)
             det = usage.get("prompt_tokens_details") or {}
@@ -92,8 +156,12 @@ def main():
                          "prompt_tokens": usage.get("prompt_tokens"),
                          "cached": det.get("cached_tokens"),
                          "details_present": "cached_tokens" in det})
-            print(f"  run: ttft={runs[-1]['ttft']:.2f}s prompt={runs[-1]['prompt_tokens']} "
+            print(f"  run {idx+1}: ttft={runs[-1]['ttft']:.2f}s prompt={runs[-1]['prompt_tokens']} "
                   f"cached={runs[-1]['cached']}")
+            if offload_0 is not None:
+                # Allow async HiCache / NIXL backup queue to flush before sampling.
+                time.sleep(2.0 if idx == 2 else 0.75)
+                offload_samples.append(probe_offload_state(args.base_url, args.api_key) or offload_0)
     except Exception as e:  # noqa: BLE001
         r.add("probe-requests", False, f"{type(e).__name__}: {e}")
         r.finish(args)
@@ -119,7 +187,42 @@ def main():
         r.add("cached-tokens-field", True,
               "INFO: usage.prompt_tokens_details absent — TTFT delta carries the verdict")
 
-    r.finish(args, extra={"runs": runs})
+    # Selective KV-offload verification (forced whenever KV cache offload exists):
+    # Call 1 (cold) -> 0 offload; Call 2 (1st reuse) -> 0 offload (stays in VRAM);
+    # Call 3 (2nd reuse) -> promoted to RAM HiCache / L3 SSD storage.
+    if offload_0 is not None and len(offload_samples) == 4:
+        pol = offload_0.get("hicache_write_policy")
+        if pol is not None:
+            r.add("offload-selective-policy", pol == "write_through_selective",
+                  f"hicache_write_policy={pol!r} (require 'write_through_selective')")
+
+        def _deltas(key):
+            # Prometheus counters are lazily created on the first backup, so
+            # None before the first write means 0 tokens backed up so far.
+            vals = [s.get(key) for s in offload_samples]
+            if all(v is None for v in vals):
+                return None
+            clean = [0.0 if v is None else float(v) for v in vals]
+            return [int(clean[i + 1] - clean[i]) for i in range(3)]
+
+        # Check L3 SSD (NIXL) if present, else fall back to L2 RAM HiCache
+        l3_d = _deltas("l3_backup_tokens")
+        ram_d = _deltas("ram_kv_backup_tokens")
+        label, d = ("l3-ssd", l3_d) if l3_d is not None else ("ram-hicache", ram_d)
+        if d is not None:
+            r.add(f"offload-{label}-not-on-call1", d[0] < 0.25 * pt,
+                  f"call1 delta={d[0]} of {pt} (must not offload on cold 1st call)")
+            r.add(f"offload-{label}-not-on-call2", d[1] < 0.25 * pt,
+                  f"call2 delta={d[1]} of {pt} (must stay in VRAM on 2nd call)")
+            r.add(f"offload-{label}-promoted-on-call3", d[2] >= 0.5 * pt,
+                  f"call3 delta={d[2]} of {pt} (must promote to offload on 3rd call, >=50%)")
+            print(f"  offload deltas ({label}): call1={d[0]} call2={d[1]} call3={d[2]} "
+                  f"(ram={ram_d}, l3={l3_d})")
+        else:
+            r.add("offload-metrics-available", False,
+                  "KV offload enabled on server, but /metrics backup counters unavailable")
+
+    r.finish(args, extra={"runs": runs, "offload_samples": offload_samples})
 
 
 if __name__ == "__main__":
