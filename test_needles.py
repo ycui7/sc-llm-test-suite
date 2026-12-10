@@ -289,8 +289,8 @@ def main():
     p.add_argument("--story", choices=["auto", "off"], default="auto",
                    help="haystack background: auto = public-domain novels "
                         "(rule 2); off = legacy random filler (A/B only)")
-    p.add_argument("--reasoning-effort", default="low",
-                   help="reasoning effort for thinking ON (default: 'low'; sent both "
+    p.add_argument("--reasoning-effort", default="medium",
+                   help="reasoning effort for thinking ON (default: 'medium'; sent both "
                         "in chat_template_kwargs and top-level for cross-engine compat)")
     p.add_argument("--temperature", type=float, default=1.0,
                    help="sampling temperature (default: 1.0; greedy 0.0 is illegitimate)")

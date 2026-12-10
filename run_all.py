@@ -39,7 +39,7 @@ STEPS = [
     ("prefix-cache", "test_prefix_cache.py", []),
     ("needles", "test_needles.py",
      ["--ctx", "{ctx}", "--timeout", "1800",
-      "--temperature", "1.0", "--reasoning-effort", "low"]),
+      "--temperature", "1.0", "--reasoning-effort", "medium"]),
     ("speed", "test_speed.py", []),
     ("table-alignment", "test_table_alignment.py", ["--rounds", "1"]),
 ]
