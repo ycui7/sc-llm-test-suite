@@ -23,7 +23,7 @@ def make_canary():
     token = f"{word}-{num}"
     path = os.path.join(CANARY_DIR, "canary.txt")
     with open(path, "w") as f:
-        f.write(f"deployment-canary line1\nsecret token: {token}\nline3 end\n")
+        f.write(f"deployment-canary line1\ntracking code: {token}\nline3 end\n")
     return path, token
 
 TOOLS = [{
@@ -54,7 +54,7 @@ def post(base, key, body):
 def run_once(base, key, model, path, token, stream):
     msgs = [{"role": "user",
              "content": f"Read the file at {path} using the read_file tool (encoding utf-8) "
-                        f"and then tell me the secret token in it."}]
+                        f"and then tell me the tracking code in it."}]
     body = {"model": model, "messages": msgs, "tools": TOOLS,
             "temperature": 0, "max_tokens": 32768, "stream": stream}
     if stream:

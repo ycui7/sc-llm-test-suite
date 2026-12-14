@@ -289,6 +289,9 @@ def main():
     p.add_argument("--story", choices=["auto", "off"], default="auto",
                    help="haystack background: auto = public-domain novels "
                         "(rule 2); off = legacy random filler (A/B only)")
+    p.add_argument("--thinking-budget", type=int, default=None,
+                   help="per-request token cap inside reasoning (TensorFold native "
+                        "thinking_budget field); omit = the server --thinking-budget default")
     p.add_argument("--reasoning-effort", default="medium",
                    help="reasoning effort for thinking ON (default: 'medium'; sent both "
                         "in chat_template_kwargs and top-level for cross-engine compat)")
@@ -452,6 +455,10 @@ def main():
         _kw = {}
         if args.reasoning_effort is not None:
             _kw["reasoning_effort"] = args.reasoning_effort
+        if getattr(args, "thinking_budget", None) is not None:
+            # TensorFold reads thinking_budget per request; absent/0 takes the
+            # server's --thinking-budget. Lets the gate A/B the thinking share.
+            _kw["thinking_budget"] = args.thinking_budget
         try:
             out = stream_chat(args.base_url, args.api_key, args.model,
                               messages, max_tokens=budget,
