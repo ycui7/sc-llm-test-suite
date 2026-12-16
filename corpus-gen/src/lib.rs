@@ -1,29 +1,34 @@
 //! Needle corpus for the long-context verbatim-recall gate.
 //!
-//! Why this exists: the legacy generator (`test_needles.py::gen_needles`) built codewords from index
-//! arithmetic (`base[i%39]-tag(i/39)-suff[i%5]`) and embedded item `i` at a position monotonic in `i`,
-//! so each "family" was a contiguous block of the document (measured 2026-12-16: 39 items spanning
-//! 0.000..0.019, next family 0.019..0.038, and so on). Every failure on the DS4.1-Flash lane clustered
-//! inside ONE family -- which is exactly what a LOCALISED KV/cache defect looks like when families are
-//! contiguous. The test could not separate a spatial defect from a family artefact.
+//! Two problems with the legacy generator (`test_needles.py::gen_needles`) motivated this package.
 //!
-//! This generator removes that confound and keeps the corpus honest:
-//!   * 7/8 of needles are REAL English words taken from the filler books' own vocabulary (owner
-//!     directive 2026-12-16: invented words are not acceptable). They are randomly selected and unique,
-//!     and filtered to rare words (`max_filler_hits`) so an archive entry is not confusable with
-//!     incidental prose occurrences of the same word;
-//!   * the remaining 1/8 may be pronounceable nonce codewords, which probe pure verbatim recall with no
-//!     lexical cue;
-//!   * selected items are unique and pairwise at least `min_dist` apart in Levenshtein distance, so
-//!     accidental near-twins cannot be mistaken for declared interference;
-//!   * placement is a seeded permutation, decorrelating document position from index and from group;
-//!   * interference is DECLARED and counted: real-word siblings share a `group_prefix`-length stem;
-//!   * the answer contract is `<word> => <value>` -- a delimiter that cannot occur in reasoning prose,
-//!     which is what made the old `word: 12345` grammar score "fabricated" codewords from sentences like
-//!     "numbers: 93810".
+//! 1. STRUCTURE. It built codewords from index arithmetic (`base[i%39]-tag(i/39)-suff[i%5]`) and
+//!    embedded item `i` at a position monotonic in `i`, so each "family" was a contiguous block of the
+//!    document (measured 2026-12-16 on the DS4.1-Flash lane: family 'a' = 39 items in ranks
+//!    0.000..0.019). Every observed failure clustered inside exactly one family -- which is exactly
+//!    what a LOCALISED KV/cache defect looks like when families are contiguous. The test could not
+//!    distinguish a spatial defect from a family artefact.
+//!
+//! 2. GRAMMAR. The `word: 12345` answer pattern matched the model's own reasoning prose
+//!    (`numbers: 93810`, `Archive: 44438`), manufacturing "fabricated codeword" counts that were
+//!    grader artefacts.
+//!
+//! Corpus rules (owner directives, 2026-12-16):
+//!   * needles are COMMON English words -- not rare book words -- or two-word combinations of common
+//!     words; 7/8 of the corpus is real English, 1/8 may be invented codewords;
+//!   * "common" is measured from the filler books themselves: a word must occur at least
+//!     `min_word_hits` times (so it is ordinary) and at most `max_word_hits` times (so it is not a
+//!     stopword, and so the archive does not bury the needle in 900 distractors);
+//!   * proper nouns are excluded: a word is kept only when its lowercase surface form occurs at least
+//!     as often as its capitalized form (`ahab` is rejected, `harbour` is kept);
+//!   * placement is a seeded permutation, decorrelating document position from index and group;
+//!   * interference is DECLARED and counted, and is built from compounds whose siblings share their
+//!     first word (`harbour-stone`, `harbour-cedar`, `harbour-ridge`) -- controlled near-twins made
+//!     only of common words;
+//!   * answer contract is `<word> => <value>`; the delimiter cannot occur in prose.
 //!
 //! Inherited from the 2026-10-05 spec: filler is real prose from `corpus/`, unique random 5-digit
-//! values, per-needle exact-match grading, pinned seeds, balanced construction.
+//! values, per-needle exact-match grading, pinned seeds.
 
 use std::collections::{HashMap, HashSet};
 
@@ -99,37 +104,117 @@ pub fn lev(a: &str, b: &str) -> usize {
     prev[bb.len()]
 }
 
-/// Occurrence counts of every lowercase alphabetic token in `text`.
-pub fn token_counts(text: &str) -> HashMap<String, usize> {
-    let mut m: HashMap<String, usize> = HashMap::new();
+/// One lexicon entry with surface-case statistics, so proper nouns can be excluded.
+#[derive(Debug, Clone)]
+pub struct Lex {
+    pub word: String,
+    /// Times it appeared lowercase (or all-lowercase within a sentence).
+    pub lower: usize,
+    /// Times it appeared with a leading capital.
+    pub cap: usize,
+}
+
+impl Lex {
+    pub fn total(&self) -> usize {
+        self.lower + self.cap
+    }
+}
+
+/// Count lowercase and capitalized surface occurrences of every alphabetic token.
+pub fn lexicon_stats(text: &str) -> HashMap<String, Lex> {
+    let mut m: HashMap<String, Lex> = HashMap::new();
     for tok in text.split(|c: char| !c.is_ascii_alphabetic()) {
         if tok.is_empty() {
             continue;
         }
-        let w = tok.to_ascii_lowercase();
-        *m.entry(w).or_insert(0) += 1;
+        let key = tok.to_ascii_lowercase();
+        let e = m.entry(key).or_insert_with(|| Lex { word: tok.to_ascii_lowercase(), lower: 0, cap: 0 });
+        let first = tok.as_bytes()[0];
+        if first.is_ascii_uppercase() {
+            e.cap += 1;
+        } else {
+            e.lower += 1;
+        }
     }
     m
 }
 
-/// (word, filler occurrences) -- deterministic order: sorted by (hits, word), never HashMap order.
-pub type Pool = Vec<(String, usize)>;
+/// Minimum paragraph length kept in the haystack -- MUST match `test_needles.load_story` (>=200),
+/// otherwise commonness statistics are measured on text the model never sees.
+pub const PARA_MIN: usize = 200;
 
-/// Real-word candidate pool from the filler text, filtered to rare, plausible words.
-pub fn english_pool(counts: &HashMap<String, usize>, min_len: usize, max_len: usize, max_filler_hits: usize) -> Pool {
-    let mut v: Vec<(usize, String)> = counts
-        .iter()
-        .filter(|(w, c)| {
-            w.len() >= min_len
-                && w.len() <= max_len
-                && **c <= max_filler_hits
+/// Replicate the harness's filler preparation: strip the Project Gutenberg header and footer, then
+/// keep only substantial paragraphs.
+///
+/// The generator's "common word" statistics must be measured over the SAME text the model reads. The
+/// license block repeats words like `copyright`, `terms` and `electronic` hundreds of times, which
+/// admitted them into the lexicon as "common English words" while the archive itself never contains
+/// them -- seven needles were boilerplate before this was fixed.
+pub fn prepare_text(raw: &str) -> String {
+    let mut body = raw;
+    if let Some(i) = body.find("*** START OF") {
+        if let Some(nl) = body[i..].find('\n') {
+            body = &body[i + nl + 1..];
+        }
+    } else if let Some(i) = body.find("***START OF") {
+        if let Some(nl) = body[i..].find('\n') {
+            body = &body[i + nl + 1..];
+        }
+    }
+    if let Some(i) = body.find("*** END OF") {
+        body = &body[..i];
+    } else if let Some(i) = body.find("***END OF") {
+        body = &body[..i];
+    }
+
+    // Paragraphs are blank-line separated; keep only substantial ones, newlines collapsed.
+    let mut kept: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for line in body.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            let s = cur.replace('\n', " ");
+            if s.trim().len() >= PARA_MIN {
+                kept.push(s);
+            }
+            cur = String::new();
+        } else {
+            if !cur.is_empty() {
+                cur.push(' ');
+            }
+            cur.push_str(t);
+        }
+    }
+    let s = cur.replace('\n', " ");
+    if s.trim().len() >= PARA_MIN {
+        kept.push(s);
+    }
+    kept.join(" ")
+}
+
+/// Keep only COMMON words: frequent enough to be ordinary, not so frequent as to be a stopword,
+/// written mostly in lowercase (not a proper noun), and inside the length band.
+///
+/// Order is deterministic: frequency descending, then word ascending, then truncated to
+/// `max_lexicon`. HashMap order must never reach the output.
+pub fn common_lexicon(stats: &HashMap<String, Lex>, cfg: &Config) -> Vec<Lex> {
+    let mut v: Vec<Lex> = stats
+        .values()
+        .filter(|l| {
+            let w: &str = &l.word;
+            w.len() >= cfg.min_len
+                && w.len() <= cfg.max_len
                 && w.bytes().all(|b| b.is_ascii_lowercase())
-                && w.chars().any(|ch| "aeiou".contains(ch))
+                && w.chars().any(|c| "aeiou".contains(c))
+                && l.total() >= cfg.min_word_hits
+                && l.total() <= cfg.max_word_hits
+                && l.lower >= l.cap
         })
-        .map(|(w, c)| (*c, w.clone()))
+        .cloned()
         .collect();
-    v.sort();
-    v.into_iter().map(|(c, w)| (w, c)).collect()
+    v.sort_by(|a, b| b.total().cmp(&a.total()).then_with(|| a.word.cmp(&b.word)));
+    v.truncate(cfg.max_lexicon);
+    v
 }
 
 #[derive(Debug, Clone)]
@@ -143,30 +228,33 @@ pub struct Needle {
     /// Declared interference group; None for isolated items.
     pub group: Option<usize>,
     pub seq: usize,
-    /// True only for the 1/8 invented-codeword quota.
-    pub invented: bool,
-    /// Occurrences of the word in the filler books (0 for invented) -- the rarity audit.
-    pub filler_hits: usize,
+    /// "word" | "compound" | "invented".
+    pub kind: &'static str,
+    /// Occurrences in the filler of each element (0 for invented) -- the commonness audit.
+    pub hits_a: usize,
+    pub hits_b: usize,
 }
 
 #[derive(Debug, Clone)]
 pub struct Config {
     pub n: usize,
     pub seed: u64,
-    /// Fraction of needles that must be real English words (owner: 7/8 = 0.875).
+    /// Fraction of needles that must be real common English (owner: 7/8).
     pub real_frac: f64,
-    /// Fraction of the real set placed in declared interference groups.
+    /// Fraction of the non-grouped real items that are two-word combinations.
+    pub compound_frac: f64,
+    /// Fraction of real items inside declared interference groups (always compounds).
     pub interference_frac: f64,
     pub group_size: usize,
     /// Minimum pairwise Levenshtein distance among isolated items.
     pub min_dist: usize,
     pub min_len: usize,
     pub max_len: usize,
-    /// Eligibility ceiling on filler occurrences (rarity).
-    pub max_filler_hits: usize,
-    /// Shared stem length for declared interference siblings.
-    pub group_prefix: usize,
-    /// Syllables for the invented quota.
+    /// Commonness band, measured in the filler text itself.
+    pub min_word_hits: usize,
+    pub max_word_hits: usize,
+    /// Cap on lexicon size (keeps the pool to the ordinary core of the vocabulary).
+    pub max_lexicon: usize,
     pub syllables: usize,
 }
 
@@ -176,13 +264,15 @@ impl Default for Config {
             n: 2048,
             seed: 42,
             real_frac: 0.875,
+            compound_frac: 0.5,
             interference_frac: 0.10,
             group_size: 3,
             min_dist: 3,
-            min_len: 6,
-            max_len: 12,
-            max_filler_hits: 2,
-            group_prefix: 5,
+            min_len: 5,
+            max_len: 10,
+            min_word_hits: 20,
+            max_word_hits: 400,
+            max_lexicon: 6000,
             syllables: 2,
         }
     }
@@ -190,9 +280,9 @@ impl Default for Config {
 
 #[derive(Debug)]
 pub enum Error {
-    PoolTooSmall { need: usize, have: usize, max_filler_hits: usize },
+    LexiconTooSmall { need: usize, have: usize, min_word_hits: usize, max_word_hits: usize },
     TooDense { what: String, detail: String },
-    NotEnoughFamilies { need: usize, have: usize, group_prefix: usize },
+    GroupBuild { need: usize, attempts: usize },
     GroupSize,
     BadRatio,
 }
@@ -200,18 +290,20 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::PoolTooSmall { need, have, max_filler_hits } => write!(
+            Error::LexiconTooSmall { need, have, min_word_hits, max_word_hits } => write!(
                 f,
-                "real-word pool has {have} eligible words, {need} required; raise --max-filler-hits \
-                 (now {max_filler_hits}), widen --min-len/--max-len, or add books to corpus/"
+                "common-word lexicon has {have} entries, {need} required; widen the commonness band \
+                 (currently min_word_hits={min_word_hits}, max_word_hits={max_word_hits}), raise \
+                 --max-lexicon, or add books"
             ),
-            Error::TooDense { what, detail } => {
-                write!(f, "could not mint {what}: {detail}; lower --min-dist or enlarge the pool")
-            }
-            Error::NotEnoughFamilies { need, have, group_prefix } => write!(
+            Error::TooDense { what, detail } => write!(
                 f,
-                "only {have} prefix families of size>=group_size at --group-prefix {group_prefix}, \
-                 {need} required; lower --group-prefix or raise --max-filler-hits"
+                "could not mint {what}: {detail}; lower --min-dist or widen the commonness band"
+            ),
+            Error::GroupBuild { need, attempts } => write!(
+                f,
+                "built fewer than {need} interference groups after {attempts} attempts; \
+                 the lexicon is too small for compound siblings"
             ),
             Error::GroupSize => write!(f, "group_size must be >= 2"),
             Error::BadRatio => write!(f, "real_frac must be within 0..=1"),
@@ -221,8 +313,8 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Generate the corpus. All randomness comes from `cfg.seed`; `pool` order is already deterministic.
-pub fn generate(cfg: &Config, pool: &Pool) -> Result<Vec<Needle>, Error> {
+/// Generate the corpus. All randomness comes from `cfg.seed`.
+pub fn generate(cfg: &Config, lex: &[Lex]) -> Result<Vec<Needle>, Error> {
     if cfg.group_size < 2 {
         return Err(Error::GroupSize);
     }
@@ -233,159 +325,151 @@ pub fn generate(cfg: &Config, pool: &Pool) -> Result<Vec<Needle>, Error> {
     let inv_target = cfg.n - real_target;
     let grouped_raw = ((real_target as f64) * cfg.interference_frac.clamp(0.0, 1.0)) as usize;
     let grouped = grouped_raw - (grouped_raw % cfg.group_size);
-    let iso_real_target = real_target - grouped;
     let need_groups = grouped / cfg.group_size;
+    let free_real = real_target - grouped;
+    let free_compound = ((free_real as f64) * cfg.compound_frac.clamp(0.0, 1.0)) as usize;
+    let free_word = free_real - free_compound;
 
-    if pool.len() < real_target + 1 {
-        return Err(Error::PoolTooSmall {
-            need: real_target,
-            have: pool.len(),
-            max_filler_hits: cfg.max_filler_hits,
+    if lex.len() < (free_word + 1).max(cfg.group_size + 1) {
+        return Err(Error::LexiconTooSmall {
+            need: free_word + 1,
+            have: lex.len(),
+            min_word_hits: cfg.min_word_hits,
+            max_word_hits: cfg.max_word_hits,
         });
     }
 
     let mut rng = Rng::new(cfg.seed);
     let mut out: Vec<Needle> = Vec::with_capacity(cfg.n);
-    let mut words: HashSet<String> = HashSet::new();
+    let mut used: HashSet<String> = HashSet::new();
     let mut values: HashSet<u32> = HashSet::new();
+    // Isolated items only: interference siblings are deliberately confusable and are excluded from
+    // the distance constraint, otherwise "controlled interference" would be impossible to build.
+    let mut isolated: Vec<String> = Vec::with_capacity(cfg.n);
 
-    // Deterministic shuffle of the eligible pool.
-    let mut cand: Vec<(String, usize)> = pool.to_vec();
-    for i in (1..cand.len()).rev() {
-        let j = rng.below(i + 1);
-        cand.swap(i, j);
-    }
-
-    // Reserve interference families BEFORE the isolated pass. Computing them afterwards let the
-    // isolated selection consume siblings and drop a family below group_size, which failed valid
-    // requests that had enough families in the pool.
-    let mut by_prefix: HashMap<String, Vec<String>> = HashMap::new();
-    for (w, _) in cand.iter() {
-        let p: String = w.chars().take(cfg.group_prefix).collect();
-        by_prefix.entry(p).or_default().push(w.clone());
-    }
-    let mut fams: Vec<Vec<String>> = by_prefix
-        .into_values()
-        .filter(|v| v.len() >= cfg.group_size)
-        .map(|mut v| {
-            v.sort();
-            v.into_iter().take(cfg.group_size).collect()
-        })
-        .collect();
-    fams.sort(); // HashMap iteration order must never reach the output
-    if fams.len() < need_groups {
-        return Err(Error::NotEnoughFamilies {
-            need: need_groups,
-            have: fams.len(),
-            group_prefix: cfg.group_prefix,
-        });
-    }
-    for i in (1..fams.len()).rev() {
-        let j = rng.below(i + 1);
-        fams.swap(i, j);
-    }
-    let fams: Vec<Vec<String>> = fams.into_iter().take(need_groups).collect();
-    let reserved: HashSet<String> = fams.iter().flatten().cloned().collect();
-
-    // ---- isolated REAL words, unique and pairwise far apart (never borrowing a reserved sibling)
-    let mut accepted = 0usize;
-    for (w, hits) in cand.iter() {
-        if out.len() >= iso_real_target {
-            break;
-        }
-        if words.contains(w) || reserved.contains(w) {
-            continue;
-        }
-        if cfg.min_dist > 0
-            && out.iter().any(|x| x.group.is_none() && lev(&x.word, w) < cfg.min_dist)
-        {
-            continue;
-        }
-        let value = unique_value(&mut rng, &mut values);
-        let seq = out.len();
-        words.insert(w.clone());
-        out.push(Needle {
-            word: w.clone(),
-            value,
-            pos: 0.0,
-            rank: 0,
-            group: None,
-            seq,
-            invented: false,
-            filler_hits: *hits,
-        });
-        accepted += 1;
-    }
-    if out.len() < iso_real_target {
-        return Err(Error::TooDense {
-            what: format!("{iso_real_target} isolated real words"),
-            detail: format!("accepted {accepted} at min_dist {}", cfg.min_dist),
-        });
-    }
-
-    // ---- declared interference among REAL words: siblings are the pre-reserved prefix families.
+    // ---- declared interference: compound siblings sharing their first word.
     let mut g = 0usize;
-    for fam in fams {
-        if out.len() >= real_target {
-            break;
+    let mut gattempts = 0usize;
+    while out.len() < grouped {
+        gattempts += 1;
+        if gattempts > need_groups * 400 + 20_000 {
+            return Err(Error::GroupBuild { need: need_groups, attempts: gattempts });
         }
-        let mut picked: Vec<String> = Vec::with_capacity(cfg.group_size);
-        for w in fam.iter() {
-            if picked.len() >= cfg.group_size {
-                break;
-            }
-            if !words.contains(w) {
-                picked.push(w.clone());
-            }
-        }
-        if picked.len() < cfg.group_size {
+        let stem = &lex[rng.below(lex.len())];
+        if stem.word.contains('-') {
             continue;
         }
-        for w in picked {
+        let mut sib: Vec<(&Lex, &Lex)> = Vec::with_capacity(cfg.group_size);
+        let mut picks: HashSet<String> = HashSet::new();
+        let mut tries = 0usize;
+        while sib.len() < cfg.group_size && tries < 2_000 {
+            tries += 1;
+            let other = &lex[rng.below(lex.len())];
+            if other.word == stem.word || picks.contains(&other.word) {
+                continue;
+            }
+            let cand = format!("{}-{}", stem.word, other.word);
+            if used.contains(&cand) {
+                continue;
+            }
+            picks.insert(other.word.clone());
+            sib.push((stem, other));
+        }
+        if sib.len() < cfg.group_size {
+            continue;
+        }
+        for (a, b) in sib {
+            let cand = format!("{}-{}", a.word, b.word);
             let value = unique_value(&mut rng, &mut values);
             let seq = out.len();
-            words.insert(w.clone());
+            used.insert(cand.clone());
             out.push(Needle {
-                word: w,
+                word: cand,
                 value,
                 pos: 0.0,
                 rank: 0,
                 group: Some(g),
                 seq,
-                invented: false,
-                filler_hits: 0,
+                kind: "compound",
+                hits_a: a.total(),
+                hits_b: b.total(),
             });
         }
         g += 1;
     }
-    if out.len() < real_target {
-        return Err(Error::TooDense {
-            what: format!("{real_target} real words"),
-            detail: format!("reached {} via prefix families", out.len()),
-        });
-    }
 
-    // ---- invented codeword quota (1/8)
-    let mut guard = 0usize;
-    let budget = (inv_target * 8000).max(400_000);
-    while out.len() < cfg.n {
-        guard += 1;
-        if guard > budget {
+    // ---- free real items: single common words and two-word combinations.
+    let mut attempts = 0usize;
+    let budget = (free_real * 4000).max(500_000);
+    while out.len() < real_target {
+        attempts += 1;
+        if attempts > budget {
             return Err(Error::TooDense {
-                what: format!("{inv_target} invented codewords"),
-                detail: format!("gave up after {guard} draws at min_dist {}", cfg.min_dist),
+                what: format!("{free_real} common items (reached {})", out.len()),
+                detail: format!("gave up after {attempts} draws at min_dist {}", cfg.min_dist),
             });
         }
-        let w = nonce(&mut rng, cfg.syllables);
-        if words.contains(&w) {
+        let want_compound = if out.len() < grouped + free_compound {
+            true
+        } else {
+            false
+        };
+        let (cand, ha, hb, kind) = if want_compound {
+            let a = &lex[rng.below(lex.len())];
+            let b = &lex[rng.below(lex.len())];
+            if a.word == b.word {
+                continue;
+            }
+            (format!("{}-{}", a.word, b.word), a.total(), b.total(), "compound")
+        } else {
+            let a = &lex[rng.below(lex.len())];
+            (a.word.clone(), a.total(), 0usize, "word")
+        };
+        if used.contains(&cand) {
             continue;
         }
-        if cfg.min_dist > 0 && out.iter().any(|x| x.group.is_none() && lev(&x.word, &w) < cfg.min_dist) {
+        if cfg.min_dist > 0 && isolated.iter().any(|x| lev(x, &cand) < cfg.min_dist) {
             continue;
         }
         let value = unique_value(&mut rng, &mut values);
         let seq = out.len();
-        words.insert(w.clone());
+        used.insert(cand.clone());
+        isolated.push(cand.clone());
+        out.push(Needle {
+            word: cand,
+            value,
+            pos: 0.0,
+            rank: 0,
+            group: None,
+            seq,
+            kind,
+            hits_a: ha,
+            hits_b: hb,
+        });
+    }
+
+    // ---- invented codeword quota (1/8)
+    let mut iattempts = 0usize;
+    let ibudget = (inv_target * 8000).max(400_000);
+    while out.len() < cfg.n {
+        iattempts += 1;
+        if iattempts > ibudget {
+            return Err(Error::TooDense {
+                what: format!("{inv_target} invented codewords"),
+                detail: format!("gave up after {iattempts} draws at min_dist {}", cfg.min_dist),
+            });
+        }
+        let w = nonce(&mut rng, cfg.syllables);
+        if used.contains(&w) {
+            continue;
+        }
+        if cfg.min_dist > 0 && isolated.iter().any(|x| lev(x, &w) < cfg.min_dist) {
+            continue;
+        }
+        let value = unique_value(&mut rng, &mut values);
+        let seq = out.len();
+        used.insert(w.clone());
+        isolated.push(w.clone());
         out.push(Needle {
             word: w,
             value,
@@ -393,8 +477,9 @@ pub fn generate(cfg: &Config, pool: &Pool) -> Result<Vec<Needle>, Error> {
             rank: 0,
             group: None,
             seq,
-            invented: true,
-            filler_hits: 0,
+            kind: "invented",
+            hits_a: 0,
+            hits_b: 0,
         });
     }
 
@@ -428,36 +513,39 @@ pub fn answer_line(nd: &Needle) -> String {
     format!("{} => {}", nd.word, nd.value)
 }
 
-/// (real, invented, grouped, unique_values) for the qualification record.
-pub fn stats(needles: &[Needle]) -> (usize, usize, usize, usize) {
-    let real = needles.iter().filter(|x| !x.invented).count();
+/// (real, invented, compounds, grouped, unique_values).
+pub fn stats(needles: &[Needle]) -> (usize, usize, usize, usize, usize) {
+    let real = needles.iter().filter(|x| x.kind != "invented").count();
     let inv = needles.len() - real;
+    let comp = needles.iter().filter(|x| x.kind == "compound").count();
     let grouped = needles.iter().filter(|x| x.group.is_some()).count();
     let uv = needles.iter().map(|x| x.value).collect::<HashSet<u32>>().len();
-    (real, inv, grouped, uv)
+    (real, inv, comp, grouped, uv)
 }
 
 /// Std-only JSON writer.
-pub fn to_json(cfg: &Config, needles: &[Needle]) -> String {
-    let mut s = String::with_capacity(needles.len() * 120 + 320);
+pub fn to_json(cfg: &Config, lexicon_size: usize, needles: &[Needle]) -> String {
+    let mut s = String::with_capacity(needles.len() * 140 + 384);
     s.push_str("{\n  \"generator\": \"corpus-gen\",\n  \"params\": {\n");
     s.push_str(&format!(
-        "    \"n\": {}, \"seed\": {}, \"real_frac\": {}, \"interference_frac\": {}, \"group_size\": {},\n    \"min_dist\": {}, \"min_len\": {}, \"max_len\": {}, \"max_filler_hits\": {}, \"group_prefix\": {}, \"syllables\": {}\n",
-        cfg.n, cfg.seed, cfg.real_frac, cfg.interference_frac, cfg.group_size, cfg.min_dist,
-        cfg.min_len, cfg.max_len, cfg.max_filler_hits, cfg.group_prefix, cfg.syllables
+        "    \"n\": {}, \"seed\": {}, \"real_frac\": {}, \"compound_frac\": {}, \"interference_frac\": {},\n    \"group_size\": {}, \"min_dist\": {}, \"min_len\": {}, \"max_len\": {},\n    \"min_word_hits\": {}, \"max_word_hits\": {}, \"max_lexicon\": {}, \"syllables\": {}, \"lexicon_size\": {}\n",
+        cfg.n, cfg.seed, cfg.real_frac, cfg.compound_frac, cfg.interference_frac, cfg.group_size,
+        cfg.min_dist, cfg.min_len, cfg.max_len, cfg.min_word_hits, cfg.max_word_hits,
+        cfg.max_lexicon, cfg.syllables, lexicon_size
     ));
     s.push_str("  },\n  \"answer_format\": \"<word> => <value>\",\n  \"needles\": [\n");
     for (i, nd) in needles.iter().enumerate() {
         s.push_str(&format!(
-            "    {{\"word\": \"{}\", \"value\": {}, \"pos\": {:.6}, \"rank\": {}, \"seq\": {}, \"group\": {}, \"invented\": {}, \"filler_hits\": {}}}",
+            "    {{\"word\": \"{}\", \"value\": {}, \"pos\": {:.6}, \"rank\": {}, \"seq\": {}, \"group\": {}, \"kind\": \"{}\", \"hits_a\": {}, \"hits_b\": {}}}",
             nd.word,
             nd.value,
             nd.pos,
             nd.rank,
             nd.seq,
-            match nd.group { Some(g) => g.to_string(), None => "null".to_string() },
-            nd.invented,
-            nd.filler_hits
+            match nd.group { Some(x) => x.to_string(), None => "null".to_string() },
+            nd.kind,
+            nd.hits_a,
+            nd.hits_b
         ));
         s.push_str(if i + 1 == needles.len() { "\n" } else { ",\n" });
     }
@@ -466,45 +554,108 @@ pub fn to_json(cfg: &Config, needles: &[Needle]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+mod boilerplate {
     use super::*;
 
-    /// Fixture "book": real English words, each appearing at most twice so the rarity filter admits it.
-    fn fixture_book() -> String {
-        let words = [
-            "lantern", "harbour", "pebble", "cobalt", "meadow", "thistle", "glacier", "ember",
-            "willow", "basalt", "saffron", "lagoon", "cinder", "poplar", "quiver", "marmot",
-            "jasper", "garnet", "prairie", "summit", "walnut", "kettle", "marble", "timber",
-            "beetle", "corvid", "gypsum", "falcon", "cedar", "velvet", "anvil", "tundra",
-            "opulent", "singular", "altitude", "ballast", "carnival", "continue", "damask",
-            "furnace", "granary", "indigo", "jackal", "kimono", "liberty", "molecule", "nominal",
-            "orchard", "panorama", "quinine", "ribbon", "sandals", "theatre", "umbrella",
-            "village", "warbler", "yachting", "zealous", "abandon", "blossom", "cabbage",
-            "dolphin", "elephant", "feathers", "glasses", "hammer", "jellyfish", "kangaroo",
-            "lemonade", "mountain", "nightingale", "penguin", "raccoon", "sparrow", "turquoise",
-            "universe", "volcano", "walrus", "xylophone", "yielding", "anchor", "basket",
-            "candle", "curious", "diamond", "electron", "farewell", "grandeur", "horizon",
-            "inquirer", "journal", "kingdom", "laborer", "messenger", "navigator", "objective",
-            "patient", "question", "revolution", "silence", "treasure", "unity", "vehicle",
-            // Deliberate prefix families so the fixture can exercise DECLARED interference: each
-            // triple shares its first four characters, which is what group siblings must do.
-            "sparse", "sparkle", "consider", "constant", "consent", "review", "revive", "revision",
-            "beauty", "beauteous", "beautify", "merchant", "mercury", "merchandise", "replace",
-            "replay", "reply", "villain", "villager", "vignette", "wonder", "wonderful", "wondrous",
-        ];
+    /// A paragraph long enough to survive the >=200-char paragraph filter, with `word` repeated so it
+    /// clears the commonness floor.
+    fn long_para(word: &str) -> String {
         let mut s = String::new();
-        for (i, w) in words.iter().enumerate() {
-            s.push_str(&format!("the {} of {} was noted, ", w, words[(i + 13) % words.len()]));
-            if i % 9 == 0 {
-                s.push('\n');
-            }
+        while s.len() < 1200 {
+            s.push_str(word);
+            s.push_str(" of the sea and the wind and the ship ");
         }
         s
     }
 
-    fn fixture_pool() -> Pool {
-        let counts = token_counts(&fixture_book());
-        english_pool(&counts, 5, 12, 2)
+    fn raw_book() -> String {
+        let mut s = String::new();
+        // Top matter before the START marker.
+        for _ in 0..40 {
+            s.push_str("copyright terms electronic license agreement\n");
+        }
+        s.push_str("*** START OF THE PROJECT GUTENBERG EBOOK 2701 ***\n\n");
+        s.push_str(&long_para("harbour"));
+        s.push_str("\n\n");
+        s.push_str("A short TOC line.\n\n"); // under PARA_MIN -> dropped
+        s.push_str(&long_para("whale"));
+        s.push_str("\n\n");
+        s.push_str("*** END OF THE PROJECT GUTENBERG EBOOK 2701 ***\n");
+        for _ in 0..60 {
+            s.push_str("copyright terms electronic license agreement\n");
+        }
+        s
+    }
+
+    #[test]
+    fn header_footer_and_cruft_are_stripped() {
+        let out = prepare_text(&raw_book());
+        assert!(!out.contains("copyright"), "license text survived stripping");
+        assert!(!out.contains("electronic license"), "license text survived stripping");
+        assert!(out.contains("harbour") && out.contains("whale"), "prose was lost");
+        assert!(!out.contains("A short TOC line"), "short paragraph was kept");
+    }
+
+    #[test]
+    fn license_words_cannot_become_common_needles() {
+        let cfg = Config {
+            min_word_hits: 20,
+            max_word_hits: 900,
+            min_len: 5,
+            max_len: 10,
+            ..Default::default()
+        };
+        let stats = lexicon_stats(&prepare_text(&raw_book()));
+        let lex = common_lexicon(&stats, &cfg);
+        let words: Vec<&str> = lex.iter().map(|l| l.word.as_str()).collect();
+        assert!(!words.contains(&"copyright"), "boilerplate word entered the lexicon");
+        assert!(!words.contains(&"electronic"), "boilerplate word entered the lexicon");
+        assert!(!words.contains(&"license"), "boilerplate word entered the lexicon");
+        assert!(words.contains(&"harbour"), "genuine prose word missing");
+    }
+
+    #[test]
+    fn para_min_matches_the_harness_contract() {
+        // Coupled to test_needles.load_story's `len(x) >= 200` filter on purpose.
+        assert_eq!(PARA_MIN, 200);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fixture text built to exercise the commonness band, the stopword cap and proper nouns.
+    /// Every ordinary word occurs `each` times; one word is stopword-frequent; one is rare; one
+    /// appears only capitalized.
+    fn fixture_text() -> String {
+        let common = [
+            "harbour", "lantern", "pebble", "cobalt", "meadow", "thistle", "glacier", "willow",
+            "basalt", "saffron", "lagoon", "cinder", "poplar", "quiver", "marmot", "jasper",
+            "garnet", "prairie", "summit", "walnut", "kettle", "marble", "timber", "beetle",
+            "corvid", "gypsum", "falcon", "velvet", "anvil", "tundra", "opulent", "singular",
+            "altitude", "ballast", "carnival", "continue", "damask", "furnace", "granary",
+            "indigo", "jackal", "kimono", "liberty", "molecule", "nominal", "orchard", "panorama",
+            "quinine", "ribbon", "sandals", "theatre", "umbrella", "village", "warbler", "zealous",
+            "abandon", "blossom", "cabbage", "dolphin", "elephant", "feather", "glasses", "hammer",
+            "jellyfish", "kangaroo", "lemonade", "mountain", "orange", "penguin", "raccoon",
+            "sparrow", "universe", "volcano", "walrus", "anchor", "basket", "candle", "curious",
+            "diamond", "electron", "farewell", "grandeur", "horizon", "journal", "kingdom",
+            "laborer", "messenger", "navigator", "objective", "patient", "question", "silence",
+            "treasure", "vehicle", "capture", "chapter", "country", "dictionary", "example",
+        ];
+        let mut s = String::new();
+        for _ in 0..25 {
+            for w in common.iter() {
+                s.push_str(w);
+                s.push_str(" ");
+            }
+            s.push_str("the the the the "); // stopword-level frequency
+            s.push_str("Ahab Ahab Ahab Ahab "); // capitalized only -> proper noun
+            s.push('\n');
+        }
+        s.push_str("obtuse obtuse obtuse "); // too rare to be a common needle
+        s
     }
 
     fn cfg_small() -> Config {
@@ -512,57 +663,86 @@ mod tests {
             n: 64,
             seed: 7,
             real_frac: 0.875,
-            interference_frac: 0.0,
+            compound_frac: 0.5,
+            interference_frac: 0.15,
             group_size: 3,
             min_dist: 2,
             min_len: 5,
             max_len: 12,
-            max_filler_hits: 2,
-            group_prefix: 4,
+            min_word_hits: 10,
+            max_word_hits: 900,
+            max_lexicon: 5000,
             syllables: 2,
         }
     }
 
+    fn fixture_lex() -> Vec<Lex> {
+        let stats = lexicon_stats(&fixture_text());
+        common_lexicon(&stats, &cfg_small())
+    }
+
+    #[test]
+    fn commonness_band_keeps_common_and_drops_stopword_rare_and_proper() {
+        let stats = lexicon_stats(&fixture_text());
+        let lex = common_lexicon(&stats, &cfg_small());
+        let words: Vec<&str> = lex.iter().map(|l| l.word.as_str()).collect();
+        assert!(words.contains(&"harbour"), "common word was excluded");
+        assert!(!words.contains(&"the"), "stopword-level word must not be a needle");
+        assert!(!words.contains(&"obtuse"), "rare word must not be a needle");
+        assert!(!words.contains(&"ahab"), "proper noun (capitalized-only) must not be a needle");
+    }
+
     #[test]
     fn ratio_is_seven_eighths_real_one_eighth_invented() {
-        let pool = fixture_pool();
-        assert!(pool.len() > 60, "fixture pool too small: {}", pool.len());
-        let nd = generate(&cfg_small(), &pool).expect("generate");
-        let (real, inv, _, _) = stats(&nd);
+        let lex = fixture_lex();
+        assert!(lex.len() > 60, "fixture lexicon too small: {}", lex.len());
+        let nd = generate(&cfg_small(), &lex).expect("generate");
+        let (real, inv, _, _, _) = stats(&nd);
         assert_eq!(nd.len(), 64);
-        assert_eq!(real, 56, "7/8 of 64 must be real English words");
-        assert_eq!(inv, 8, "1/8 may be invented codewords");
+        assert_eq!(real, 56, "7/8 of 64 must be real English");
+        assert_eq!(inv, 8, "1/8 may be invented");
     }
 
     #[test]
-    fn real_needles_all_come_from_the_book_vocabulary() {
-        let pool = fixture_pool();
-        let set: HashSet<&String> = pool.iter().map(|(w, _)| w).collect();
-        let nd = generate(&cfg_small(), &pool).expect("generate");
-        for x in nd.iter().filter(|n| !n.invented) {
-            assert!(set.contains(&x.word), "real needle {} is not a book word", x.word);
-            assert!(!x.word.chars().all(|c| "bcdfghjklmnpqrstvwxz".contains(c)));
+    fn every_real_element_is_a_common_lexicon_word() {
+        let lex = fixture_lex();
+        let set: HashSet<&String> = lex.iter().map(|l| &l.word).collect();
+        let nd = generate(&cfg_small(), &lex).expect("generate");
+        for x in nd.iter().filter(|n| n.kind != "invented") {
+            if x.kind == "compound" {
+                let parts: Vec<&str> = x.word.split('-').collect();
+                assert_eq!(parts.len(), 2, "compound must be exactly two words: {}", x.word);
+                assert!(set.contains(&parts[0].to_string()), "unknown first word {}", parts[0]);
+                assert!(set.contains(&parts[1].to_string()), "unknown second word {}", parts[1]);
+                assert!(x.hits_a >= cfg_small().min_word_hits && x.hits_b >= cfg_small().min_word_hits,
+                        "compound element is not common: {}", x.word);
+            } else {
+                assert!(set.contains(&x.word), "unknown word {}", x.word);
+                assert!(x.hits_a >= cfg_small().min_word_hits, "not common: {}", x.word);
+                assert!(x.hits_a <= cfg_small().max_word_hits, "stopword-level: {}", x.word);
+            }
         }
     }
 
     #[test]
-    fn invented_quota_never_borrows_a_pool_word() {
-        let pool = fixture_pool();
-        let set: HashSet<&String> = pool.iter().map(|(w, _)| w).collect();
-        let nd = generate(&cfg_small(), &pool).expect("generate");
-        for x in nd.iter().filter(|n| n.invented) {
-            assert!(!set.contains(&x.word), "invented quota picked a real word: {}", x.word);
-        }
+    fn compounds_and_single_words_are_both_present() {
+        let lex = fixture_lex();
+        let nd = generate(&cfg_small(), &lex).expect("generate");
+        let (real, inv, comp, grouped, uv) = stats(&nd);
+        assert!(comp > 0, "expected two-word combinations");
+        let singles = nd.iter().filter(|x| x.kind == "word").count();
+        assert!(singles > 0, "expected single common words too");
+        assert_eq!(uv, nd.len());
+        assert!(grouped > 0 && grouped % cfg_small().group_size == 0);
+        assert!(real + inv == nd.len());
     }
 
     #[test]
-    fn words_unique_values_unique_and_far_apart() {
-        let pool = fixture_pool();
-        let nd = generate(&cfg_small(), &pool).expect("generate");
+    fn words_unique_values_unique_and_isolated_far_apart() {
+        let lex = fixture_lex();
+        let nd = generate(&cfg_small(), &lex).expect("generate");
         let u: HashSet<&String> = nd.iter().map(|x| &x.word).collect();
         assert_eq!(u.len(), nd.len(), "words must be unique");
-        let v: HashSet<u32> = nd.iter().map(|x| x.value).collect();
-        assert_eq!(v.len(), nd.len(), "values must be unique");
         assert!(nd.iter().all(|x| (10_000..100_000).contains(&x.value)));
         let iso: Vec<&Needle> = nd.iter().filter(|x| x.group.is_none()).collect();
         for (i, a) in iso.iter().enumerate() {
@@ -574,9 +754,9 @@ mod tests {
 
     #[test]
     fn deterministic_and_rank_is_a_bijection() {
-        let pool = fixture_pool();
-        let a = generate(&cfg_small(), &pool).unwrap();
-        let b = generate(&cfg_small(), &pool).unwrap();
+        let lex = fixture_lex();
+        let a = generate(&cfg_small(), &lex).unwrap();
+        let b = generate(&cfg_small(), &lex).unwrap();
         let key = |v: &Vec<Needle>| v.iter().map(|x| (x.word.clone(), x.value, x.rank)).collect::<Vec<_>>();
         assert_eq!(key(&a), key(&b));
         let ranks: HashSet<usize> = a.iter().map(|x| x.rank).collect();
@@ -588,65 +768,60 @@ mod tests {
     }
 
     #[test]
-    fn groups_do_not_clump_in_document_order() {
-        // Regression test for the legacy confound: contiguous families made a localised defect
-        // indistinguishable from a family artefact.
+    fn interference_siblings_share_first_word_and_do_not_clump() {
         let mut c = cfg_small();
         c.n = 60;
-        c.interference_frac = 0.5;
+        c.interference_frac = 0.3;
         c.min_dist = 1;
-        let pool = fixture_pool();
-        let nd = generate(&c, &pool).expect("generate");
+        let lex = fixture_lex();
+        let nd = generate(&c, &lex).expect("generate");
         let grouped: Vec<&Needle> = nd.iter().filter(|x| x.group.is_some()).collect();
         assert!(!grouped.is_empty(), "expected declared interference groups");
+        // siblings share their first word and are compounds
+        for gid in 0..3 {
+            let fam: Vec<&Needle> = grouped.iter().cloned().filter(|x| x.group == Some(gid)).collect();
+            if fam.is_empty() {
+                continue;
+            }
+            let first: Vec<String> = fam.iter().map(|x| x.word.split('-').next().unwrap().to_string()).collect();
+            assert!(first.windows(2).all(|w| w[0] == w[1]), "siblings differ in stem: {first:?}");
+            let mut r: Vec<usize> = fam.iter().map(|x| x.rank).collect();
+            r.sort_unstable();
+            if r.len() >= 2 {
+                assert!(r.windows(2).all(|w| w[1] - w[0] > 1), "siblings adjacent in document: {r:?}");
+            }
+        }
+        // grouped class must be spread like everything else
         let mut by_rank: Vec<&Needle> = nd.iter().collect();
         by_rank.sort_by_key(|x| x.rank);
         let head = &by_rank[..by_rank.len() / 10];
         let g = head.iter().filter(|x| x.group.is_some()).count() as f64 / head.len() as f64;
         let all = grouped.len() as f64 / nd.len() as f64;
         assert!((g - all).abs() < 0.4, "grouped clumped at head: {g} vs {all}");
-        for gid in 0..3 {
-            let mut r: Vec<usize> = nd.iter().filter(|x| x.group == Some(gid)).map(|x| x.rank).collect();
-            r.sort_unstable();
-            if r.len() >= 2 {
-                assert!(r.windows(2).all(|w| w[1] - w[0] > 1), "siblings adjacent: {r:?}");
-            }
-        }
-        // siblings must share the declared stem
-        let fam: Vec<&Needle> = nd.iter().filter(|x| x.group == Some(0)).collect();
-        if fam.len() >= 2 {
-            let stem: String = fam[0].word.chars().take(c.group_prefix).collect();
-            assert!(fam.iter().all(|x| x.word.starts_with(&stem.as_str())),
-                    "siblings do not share stem {stem}: {:?}", fam.iter().map(|x| &x.word).collect::<Vec<_>>());
-        }
     }
 
     #[test]
     fn answer_grammar_cannot_be_matched_by_prose() {
-        let pool = fixture_pool();
-        let nd = generate(&cfg_small(), &pool).unwrap();
+        let lex = fixture_lex();
+        let nd = generate(&cfg_small(), &lex).unwrap();
         assert!(answer_line(&nd[0]).contains(" => "));
-        for raw in ["numbers: 93810", "Archive: 44438", "lantern: 12345", "Differences: 14592"] {
+        for raw in ["numbers: 93810", "Archive: 44438", "harbour: 12345"] {
             assert!(!raw.contains(" => "), "prose must not carry the answer delimiter");
         }
     }
 
     #[test]
-    fn pool_smaller_than_quota_errors_loudly() {
-        let tiny: Pool = vec![("lantern".to_string(), 1), ("meadow".to_string(), 2)];
+    fn undersized_lexicon_errors_loudly() {
+        let tiny: Vec<Lex> = vec![Lex { word: "harbour".into(), lower: 50, cap: 0 }];
         let e = generate(&cfg_small(), &tiny).unwrap_err();
-        assert!(matches!(e, Error::PoolTooSmall { .. }), "expected PoolTooSmall, got {e}");
+        assert!(matches!(e, Error::LexiconTooSmall { .. }), "expected LexiconTooSmall, got {e}");
     }
 
     #[test]
-    fn rarity_filter_is_enforced() {
-        // Words appearing more than max_filler_hits times must not be eligible.
-        let mut counts = HashMap::new();
-        counts.insert("commonword".to_string(), 500usize);
-        counts.insert("rarewordx".to_string(), 1usize);
-        let pool = english_pool(&counts, 5, 12, 2);
-        let words: Vec<&String> = pool.iter().map(|(w, _)| w).collect();
-        assert!(!words.contains(&&"commonword".to_string()), "frequent word leaked into the pool");
-        assert!(words.contains(&&"rarewordx".to_string()), "rare word was wrongly excluded");
+    fn group_size_below_two_is_rejected() {
+        let lex = fixture_lex();
+        let mut c = cfg_small();
+        c.group_size = 1;
+        assert!(matches!(generate(&c, &lex), Err(Error::GroupSize)));
     }
 }
