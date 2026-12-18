@@ -84,6 +84,35 @@ def resolve_model(base_url, api_key, model, timeout=30.0):
     return ids[0]
 
 
+def build_chat_payload(model, messages, temperature, max_tokens, seed=None,
+                       stream=False, tools=None, extra=None):
+    """The ONE place that assembles an OpenAI chat-completions request body.
+
+    temperature is a REQUIRED positional-style argument, never defaulted: the
+    historical incident was a runner that never passed temperature while the
+    client default of 1.0 silently governed every 'operating condition'
+    claim. The key is written unconditionally (a truthiness gate `if
+    temperature:` silently drops the legitimate 0.0/greedy case — same bug
+    class). seed is sent only when explicitly given: the engine has
+    demonstrated it silently ignores fields it does not implement, so
+    honoring it must be verified by probe, not assumed.
+    """
+    if temperature is None:
+        raise ValueError("temperature must be explicit; None is illegal (a "
+                         "silently defaulted temperature invalidates every "
+                         "operating-condition claim)")
+    payload = {"model": model, "messages": messages,
+               "temperature": temperature, "max_tokens": max_tokens,
+               "stream": stream}
+    if seed is not None:
+        payload["seed"] = seed
+    if tools is not None:
+        payload["tools"] = tools
+    if extra:
+        payload.update(extra)
+    return payload
+
+
 def chat(base_url, api_key, model, messages, max_tokens=DEFAULT_MAX_TOKENS,
          timeout=600.0, temperature=0.0, tools=None, extra=None):
     """One non-streaming chat completion.
@@ -93,6 +122,10 @@ def chat(base_url, api_key, model, messages, max_tokens=DEFAULT_MAX_TOKENS,
     """
     payload = {"model": model, "messages": messages,
                "max_tokens": max_tokens, "temperature": temperature}
+    if os.environ.get("QC_THINKING_OFF", "0") == "1":
+        # thinking-off probe arm (shifter has no reasoning parser -> CoT lands in
+        # content and the graders read prose); the verdict arm stays thinking-ON
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
     if tools is not None:
         payload["tools"] = tools
     if extra:
