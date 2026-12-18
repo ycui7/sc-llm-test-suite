@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Named needle tests (requirement 1): registry, sha gate, token accounting
+guard, miss-rate tables, and raw-text persistence.
+
+Fixture-only: pure functions are called directly; the end-to-end drives the
+real client script against the local fake endpoint (no GPU).
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE))
+
+import test_needles_v2 as v2          # noqa: E402
+from fake_endpoint import (FakeEndpoint, varying_reply,  # noqa: E402
+                           echo_all_needles)
+
+CORPORA = ROOT / "corpora"
+
+
+class TestNamedRegistry(unittest.TestCase):
+    def test_both_named_tests_registered_with_sha_and_corpus(self):
+        self.assertIn("common-word-needle-retrieval", v2.NAMED_TESTS)
+        self.assertIn("codeword-needle-retrieval", v2.NAMED_TESTS)
+        for name, t in v2.NAMED_TESTS.items():
+            self.assertEqual(len(t["sha256"]), 64, name)
+            self.assertTrue((CORPORA / t["corpus"]).exists(), name)
+
+    def test_recorded_sha_matches_disk(self):
+        # The given reference hash for the common corpus, pinned here as the
+        # single source of truth the registry must agree with.
+        self.assertEqual(
+            v2.NAMED_TESTS["common-word-needle-retrieval"]["sha256"],
+            "263ba3efe9c3945c44f2f8b9a726d4baff4e9635ea0f482ecb8f104629fb3721")
+        for name, t in v2.NAMED_TESTS.items():
+            self.assertEqual(v2.corpus_sha256(str(CORPORA / t["corpus"])),
+                             t["sha256"], name)
+
+    def test_verify_corpus_sha_passes_on_vendored_copy(self):
+        for name, t in v2.NAMED_TESTS.items():
+            got = v2.verify_corpus_sha(str(CORPORA / t["corpus"]), t["sha256"])
+            self.assertEqual(got, t["sha256"])
+
+    def test_verify_corpus_sha_fails_loudly_on_tamper(self):
+        t = v2.NAMED_TESTS["common-word-needle-retrieval"]
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / "tampered.json"
+            data = json.loads((CORPORA / t["corpus"]).read_text())
+            data["needles"][0]["value"] = 11111          # silent content change
+            bad.write_text(json.dumps(data))
+            with self.assertRaises(SystemExit) as cm:
+                v2.verify_corpus_sha(str(bad), t["sha256"])
+            self.assertIn("FATAL", str(cm.exception))
+            self.assertIn("sha256", str(cm.exception).lower())
+
+    def test_resolve_named_test_unknown_name(self):
+        with self.assertRaises(SystemExit):
+            v2.resolve_named_test("no-such-test")
+
+
+class TestCorpusShape(unittest.TestCase):
+    """Boundary check: verify the data where it enters."""
+
+    def test_codeword_corpus_has_token_field_stratified_5_to_64(self):
+        d = json.loads((CORPORA / "corpus-maxcodeword-tokens-s5150.json").read_text())
+        toks = [x["tokens"] for x in d["needles"]]
+        self.assertTrue(all(5 <= t <= 64 for t in toks))
+        self.assertEqual(len(d["needles"]), 2048)
+
+    def test_common_corpus_kinds(self):
+        d = json.loads((CORPORA / "corpus-2048-common-s42.json").read_text())
+        kinds = {x["kind"] for x in d["needles"]}
+        self.assertEqual(kinds, {"word", "compound", "invented"})
+
+
+class TestTokenAccountingGuard(unittest.TestCase):
+    """The grader-blind-spot gate: parsed text tokens vs usage.completion_tokens."""
+
+    def test_real_incident_numbers_fail_loudly(self):
+        # Today's blind spot: grader read only 'content' -> 10,555 tokens while
+        # the request consumed 98,223. The guard must reject that.
+        r = v2.check_token_accounting(10_555, 98_223, tol=0.20)
+        self.assertFalse(r["ok"])
+        self.assertGreater(r["divergence"], 0.20)
+
+    def test_consistent_counts_pass(self):
+        self.assertTrue(v2.check_token_accounting(98_000, 98_223, tol=0.20)["ok"])
+        self.assertTrue(v2.check_token_accounting(80_000, 98_223, tol=0.20)["ok"])  # 18.6%
+
+    def test_boundary_is_strictly_more_than_20_percent(self):
+        self.assertTrue(v2.check_token_accounting(80_000, 100_000, tol=0.20)["ok"])   # exactly 20%
+        self.assertFalse(v2.check_token_accounting(79_000, 100_000, tol=0.20)["ok"])  # 21%
+
+    def test_missing_usage_is_skipped_not_failed(self):
+        r = v2.check_token_accounting(1000, 0, tol=0.20)
+        self.assertTrue(r["ok"])                 # cannot diverge against nothing
+        self.assertEqual(r["status"], "skipped-no-usage")
+        r2 = v2.check_token_accounting(1000, None, tol=0.20)
+        self.assertTrue(r2["ok"])
+
+
+class TestMissTables(unittest.TestCase):
+    def _needles(self):
+        # 20 needles: tokens stratified, positions across the whole document
+        rows = []
+        for i in range(20):
+            rows.append({"word": f"kw{i}", "value": 10000 + i, "pos": i / 20.0,
+                         "kind": "codeword", "tokens": 5 + (i % 60)})
+        return rows
+
+    def test_token_length_bins_cover_5_to_64(self):
+        needles = self._needles()
+        grade = {"absent": ["kw0", "kw3"], "wrong_value": ["kw7"], "fabricated": [],
+                 "parsed": {f"kw{i}": str(10000 + i) for i in range(20)
+                            if i not in (0, 3, 7)}}
+        bins = v2.token_length_bins(needles, grade)
+        self.assertTrue(bins)
+        self.assertEqual(bins[0]["lo"], 5)
+        self.assertEqual(bins[-1]["hi"], 64)
+        exp = sum(b["expected"] for b in bins)
+        self.assertEqual(exp, 20)
+        self.assertEqual(sum(b["missed"] for b in bins), 3)
+        # kw0 has tokens=5 -> bin starting at 5 must carry a miss
+        first = bins[0]
+        self.assertGreater(first["miss_rate"], 0)
+        for b in bins:
+            self.assertIn("miss_rate", b)
+
+    def test_position_decile_table_has_denominators(self):
+        needles = self._needles()
+        grade = {"absent": ["kw0"], "wrong_value": [], "fabricated": []}
+        dec = v2.position_decile_table(needles, grade)
+        self.assertEqual(len(dec), 10)
+        self.assertEqual(sum(d["expected"] for d in dec), 20)
+        self.assertEqual(sum(d["missed"] for d in dec), 1)
+        self.assertAlmostEqual(dec[0]["miss_rate"], 0.5)   # kw0 pos 0.0, decile 0 has 2 needles
+        self.assertEqual(dec[9]["miss_rate"], 0.0)
+
+    def test_zero_expected_bin_has_null_rate_not_crash(self):
+        needles = [{"word": "a", "value": 12345, "pos": 0.5, "kind": "codeword", "tokens": 9}]
+        grade = {"absent": [], "wrong_value": [], "fabricated": []}
+        bins = v2.token_length_bins(needles, grade)
+        empties = [b for b in bins if b["expected"] == 0]
+        self.assertTrue(empties)
+        self.assertIsNone(empties[0]["miss_rate"])
+
+
+class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
+    """Drive the real client script; assert on artifacts on disk (the store the
+    requirement names), not on the script's own prints."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, extra):
+        cmd = [sys.executable, str(ROOT / "test_needles_v2.py"),
+               "--base-url", self.ep.base_url, "--model", "fake-model",
+               "--out-prefix", str(Path(self.tmp.name) / "arm"),
+               "--body-chars", "40000", "--save-result",
+               str(Path(self.tmp.name) / "result.json")] + extra
+        env = dict(os.environ)
+        env.pop("QC_API_KEY", None)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=180,
+                              cwd=str(ROOT), env=env)
+
+    def test_common_word_named_test_green_path(self):
+        self.ep = FakeEndpoint(responder=echo_all_needles)
+        try:
+            rc = self._run(["--test", "common-word-needle-retrieval"])
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            g = json.loads((Path(self.tmp.name) / "arm.grade.json").read_text())
+            self.assertEqual(g["verdict"], "PASS")
+            self.assertEqual(g["strict_recall"], g["n_expected"])
+            self.assertEqual(g["absent"], [])
+            self.assertEqual(g["fabricated"], [])
+            self.assertEqual(g["duplicates"], 0)
+            self.assertEqual(g["corpus_sha256"],
+                             "263ba3efe9c3945c44f2f8b9a726d4baff4e9635ea0f482ecb8f104629fb3721")
+        finally:
+            self.ep.close()
+
+    def test_raw_text_persisted_content_and_reasoning(self):
+        self.ep = FakeEndpoint(responder=echo_all_needles)
+        try:
+            rc = self._run(["--test", "codeword-needle-retrieval"])
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            base = Path(self.tmp.name) / "arm"
+            answer = (base.parent / "arm.answer.txt").read_text()
+            reasoning = (base.parent / "arm.reasoning.txt").read_text()
+            raw = json.loads((base.parent / "arm.raw.json").read_text())
+            self.assertIn("=>", answer)                        # content persisted
+            self.assertIn("Scanning the archive", reasoning)   # reasoning persisted TOO
+            self.assertIn("choices", raw)                      # full raw response persisted
+            g = json.loads((base.parent / "arm.grade.json").read_text())
+            self.assertIn("answer_sha256", g)
+            self.assertIn("reasoning_sha256", g)
+        finally:
+            self.ep.close()
+
+    def test_codeword_reports_bins_and_decile_tables(self):
+        self.ep = FakeEndpoint(responder=echo_all_needles)
+        try:
+            rc = self._run(["--test", "codeword-needle-retrieval"])
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            g = json.loads((Path(self.tmp.name) / "arm.grade.json").read_text())
+            self.assertIn("token_length_bins", g)
+            self.assertIn("position_deciles", g)
+            self.assertEqual(g["token_length_bins"][0]["lo"], 5)
+            self.assertEqual(g["token_length_bins"][-1]["hi"], 64)
+            self.assertEqual(len(g["position_deciles"]), 10)
+            # printed report carries the tables too (operator sees them live)
+            self.assertIn("token-length", rc.stdout.lower())
+            self.assertIn("decile", rc.stdout.lower())
+        finally:
+            self.ep.close()
+
+    def test_loud_fail_when_grader_blind_spot(self):
+        """The 10,555-vs-98,223 case: usage claims 98,223 completion tokens but
+        the returned content+reasoning text accounts for only ~10k. Must exit
+        non-zero with a loud TOKEN_ACCOUNTING error, AFTER persisting raw text."""
+        def blind(body, i):
+            content = "kw => 12345\n" * 2600            # ~10.4k chars => ~2.6k est tokens
+            return {  # deliberately inconsistent usage: claims far more than the text holds
+                "choices": [{"message": {"content": content, "reasoning_content": ""},
+                             "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 40000, "completion_tokens": 98_223},
+            }
+        self.ep = FakeEndpoint(responder=blind)
+        try:
+            rc = self._run(["--test", "common-word-needle-retrieval"])
+            self.assertNotEqual(rc.returncode, 0)
+            self.assertIn("TOKEN_ACCOUNTING", rc.stdout + rc.stderr)
+            # raw text still persisted before the loud fail (N1-N5 lesson):
+            base = Path(self.tmp.name) / "arm"
+            self.assertTrue((base.parent / "arm.answer.txt").exists())
+            self.assertTrue((base.parent / "arm.raw.json").exists())
+        finally:
+            self.ep.close()
+
+    def test_unknown_test_name_fails_loudly(self):
+        self.ep = FakeEndpoint(responder=echo_all_needles)
+        try:
+            rc = self._run(["--test", "not-a-real-test"])
+            self.assertNotEqual(rc.returncode, 0)
+            self.assertIn("not-a-real-test", rc.stdout + rc.stderr)
+        finally:
+            self.ep.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
