@@ -20,9 +20,21 @@ Order follows the qualification gate:
 
 Any FAIL = deployment NOT verified. Results JSONs land in --out-dir.
 
+Named corpus tests (require --with-needles-v2; corpora vendored in corpora/
+with sha256 pinned in test_needles_v2.NAMED_TESTS, verified before any call):
+  needles-v2-common    common-word-needle-retrieval  (2048 common words)
+  needles-v2-codeword  codeword-needle-retrieval     (token-stratified codewords,
+                       miss rate by token-length bin + per-position decile table)
+Consistency gate (require --with-consistency):
+  consistency          test_consistency.py           (32768-token prompt +/-3%,
+                       3x temp-0 sends, PASS only on byte-hash identity of
+                       content AND reasoning_content; see NOTES.md before
+                       quoting the verdict as 'deterministic')
+
 Usage:
   python3 run_all.py --model ds4f-gb10 --ctx 1048576
   python3 run_all.py --model ds4f-gb10 --skip speed        # quality only
+  python3 run_all.py --model ds4f-gb10 --with-needles-v2 --with-consistency
 """
 import argparse
 import json
@@ -43,6 +55,24 @@ STEPS = [
     ("speed", "test_speed.py", []),
     ("table-alignment", "test_table_alignment.py", ["--rounds", "1"]),
 ]
+# Opt-in additions (2026-12-17): heavy arms that gate only when explicitly
+# requested, so the default battery's runtime and verdict keep their existing
+# meaning. The corpus sha is verified by the client BEFORE any engine call.
+V2_NEEDLE_STEPS = [
+    ("needles-v2-common", "test_needles_v2.py",
+     ["--test", "common-word-needle-retrieval", "--out-prefix",
+      "{out_dir}/needles-v2-common", "--ctx", "{ctx}", "--temperature", "1.0",
+      "--timeout", "4000"]),
+    ("needles-v2-codeword", "test_needles_v2.py",
+     ["--test", "codeword-needle-retrieval", "--out-prefix",
+      "{out_dir}/needles-v2-codeword", "--ctx", "{ctx}", "--temperature", "1.0",
+      "--timeout", "4000"]),
+]
+CONSISTENCY_STEPS = [
+    ("consistency", "test_consistency.py",
+     ["--out-prefix", "{out_dir}/consistency", "--max-tokens", "4096",
+      "--repeats", "3", "--timeout", "1800"]),
+]
 INFORMATIONAL = {"table-alignment"}  # counted as INFO, never gates the verdict
 
 
@@ -56,14 +86,26 @@ def main():
     p.add_argument("--out-dir", default="results/" + time.strftime("%Y%m%d-%H%M%S"))
     p.add_argument("--skip", nargs="*", default=[],
                    help="step names to skip: " + " ".join(s[0] for s in STEPS))
+    p.add_argument("--with-needles-v2", action="store_true",
+                   help="also run the two registered named corpus tests "
+                        "(common-word-needle-retrieval, codeword-needle-retrieval; "
+                        "sha-verified vendored corpora)")
+    p.add_argument("--with-consistency", action="store_true",
+                   help="also run the 32768-token temperature-0 byte-exact consistency gate")
     args = p.parse_args()
     if not args.base_url:
         sys.exit("no base URL: set QC_BASE_URL or pass --base-url "
                  "(the fleet gateway URL is deliberately not committed)")
 
+    steps = list(STEPS)
+    if args.with_needles_v2:
+        steps += V2_NEEDLE_STEPS
+    if args.with_consistency:
+        steps += CONSISTENCY_STEPS
+
     os.makedirs(args.out_dir, exist_ok=True)
     verdicts = {}
-    for name, script, extra in STEPS:
+    for name, script, extra in steps:
         if name in args.skip:
             print(f"== {name}: SKIPPED")
             continue
@@ -72,7 +114,8 @@ def main():
                "--api-key", args.api_key,
                "--save-result", os.path.join(args.out_dir, name + ".json")]
         for e in extra:
-            cmd.append(e.replace("{ctx}", str(args.ctx)))
+            cmd.append(e.replace("{ctx}", str(args.ctx))
+                        .replace("{out_dir}", args.out_dir))
         print(f"\n===== {name} =====\n$ " + " ".join(cmd), flush=True)
         t0 = time.monotonic()
         rc = subprocess.call(cmd)
