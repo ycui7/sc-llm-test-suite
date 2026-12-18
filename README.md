@@ -32,6 +32,26 @@ Each routine is a standalone script. All share the same CLI:
 | 7 | `test_speed.py` | pp2048 / tg512 @ concurrency 1,2,4 via llama-benchy (discovered via `QC_BENCHY` / `~/.venv/bin` / PATH; fallback: stdlib round-robin, directional only) **plus the concurrency-scaling gate (2026-11-26): aggregate tg at c2 must EXCEED 1.5x c1, else the endpoint serializes → bench aborts, FAIL** | table recorded + gate PASS |
 | 8 | `test_table_alignment.py` | **INFORMATIONAL, no pass/fail**: model generates one ASCII table (unequal column widths, unique variable-length cell content); the probe counts table lines whose delimiter positions deviate from the majority pattern and reports the misaligned count (plus rows, columns, column widths, duplicate cells) | count reported, never gates |
 
+## Named corpus tests and the consistency gate (opt-in, added 2026-12-17)
+
+Run directly, or via `run_all.py --with-needles-v2 --with-consistency` (they
+stay out of the default battery so its runtime and verdict keep their
+existing meaning). Corpora are **vendored** in `corpora/` with sha256 pinned
+in `test_needles_v2.NAMED_TESTS`; the client verifies the sha **before** any
+engine call and aborts on mismatch. `test_needles_v2.py --list-tests` prints
+the registry.
+
+| Test name | Script / flags | What it checks | Pass bar |
+|-----------|----------------|----------------|----------|
+| `common-word-needle-retrieval` | `test_needles_v2.py --test common-word-needle-retrieval` | 2048 common-English-word needles (`corpus-2048-common-s42.json`, sha256 `263ba3ef…3721`: 7/8 real words + 1/8 codewords, no rare book words) in the story haystack; reports recall / absent / fabricated / duplicates + per-position decile table; token-accounting gate: parsed text vs `usage.completion_tokens` must agree within 20% or the run **fails loudly** (a grader that read only `content` once reported 10,555 tokens on a 98,223-token request). Raw `content` AND `reasoning_content` AND the full raw response are persisted with every grade (N1-N5 lesson) | zero absent, zero wrong-value, zero fabricated, zero duplicates |
+| `codeword-needle-retrieval` | `test_needles_v2.py --test codeword-needle-retrieval` | same harness on `corpus-maxcodeword-tokens-s5150.json` (sha256 `a3b426ff…d34a`): 2048 codewords stratified uniform over engine token count 5..64; additionally reports a **miss-rate-by-token-length-bin table** (bins of 8 with denominators) and the decile table | same strict bar |
+| temperature-0 consistency | `test_consistency.py` | ~32768-token prompt calibrated via `/v1/tokenize` (**hard gate: final `prompt_tokens` within 32768 ±3%**), sent 3x at `temperature=0` with thinking on and `max_tokens>=4096` (floor enforced); PASS only if all three responses match **byte-exactly** — sha256 of `content` and of `reasoning_content` compared separately, token counts recorded per repeat but carry zero decision weight; reports count of repeats identical to the first | PASS iff 3/3 byte-identical |
+
+⚠️ Read `NOTES.md` before quoting the consistency verdict as
+"deterministic": temperature=0 is greedy decoding; a determinism claim needs
+the engine's own deterministic switch, batch-size 1 on an exclusive lane, and
+an exact per-request seed (the script pins seed=42 unless `--no-seed`).
+
 ## Standalone gates and helpers (not in `run_all.py` order)
 
 | Script | Purpose |

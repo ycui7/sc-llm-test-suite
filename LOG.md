@@ -77,3 +77,72 @@ Followed ub-mode (Make it Work -> Make it Right -> Practice).
 6. New helper qc_coverage.py: per-depth-bin placed-vs-found chart from a
    real run's artifacts.
 7. Verified: unit tests 9/9; py_compile clean.
+
+# Action log — named corpus tests, consistency gate, temperature-forwarding regression (2026-12-17)
+
+Followed ub-mode (Make it Work -> Make it Right -> Practice). Fixture tests
+only; no GPU, no container touched; corpora scp'd read-only from the gx10
+head into `corpora/`.
+
+1. Read README/LOG/qc_common/test_needles_v2/run_all/tests to match house
+   style before writing anything.
+2. Vendored `corpus-2048-common-s42.json` (sha256 263ba3ef…3721 — matches the
+   owner-given hash exactly) and `corpus-maxcodeword-tokens-s5150.json`
+   (sha256 a3b426ff…d34a, computed on the copied bytes — pinned only after the
+   artifact was complete). Registry lives in ONE place:
+   `test_needles_v2.NAMED_TESTS`; the sha is verified BEFORE any engine call
+   (`verify_corpus_sha`), ad-hoc `--corpus` runs that point at a vendored
+   basename are gated too.
+3. TDD red: wrote tests/fake_endpoint.py (local fake /v1/tokenize +
+   /v1/chat/completions that capture the WIRE body),
+   tests/test_needles_v2_named.py, tests/test_payload_forwarding.py,
+   tests/test_consistency.py first; saw 27 red for the expected reasons
+   (missing NAMED_TESTS/build_chat_payload/qc_consistency, --corpus still
+   hard-required).
+4. Registered named tests in test_needles_v2.py: `--test NAME` (+
+   `--list-tests`, `--api-key`, `--save-result` for run_all uniformity).
+   Reports recall/absent/fabricated/duplicates for both; codeword test adds
+   token_length_bins (engine-`tokens` field, bins of 8 over 5..64, empty bins
+   report miss_rate=None not 0.0) and position_decile_table (miss rate WITH
+   denominators — the legacy failures_by_decile counted only misses).
+5. Raw-text persistence rule (N1-N5 arms saved only grades and became
+   unprovable): `.answer.txt`, `.reasoning.txt` (written even when empty),
+   `.raw.json` are written BEFORE any early-exit check can refuse to score;
+   grade json carries answer/reasoning sha256 + artifact paths.
+6. Grader-blind-spot gate (today's incident: a grader reading only 'content'
+   reported 10,555 tokens while the request consumed 98,223):
+   `check_token_accounting` — tokenized content+reasoning must account for
+   usage.completion_tokens within 20%, else loud TOKEN_ACCOUNTING_MISMATCH
+   exit 6 after persisting raw text. Fixture pins the exact incident numbers.
+7. Consistency gate: qc_consistency.py (pure) + test_consistency.py.
+   Calibration aborts the run unless prompt_tokens land within 32768 +/-3%.
+   Verdict rests on sha256 of content and of reasoning_content compared
+   separately; same-token-count-different-bytes MUST fail (fixture asserts the
+   premise: completion token counts identical while hashes differ). Two red
+   causes were mine and fixed at the root: an absolute-position ask window
+   put a hard floor under prompt size and collapsed calibration to
+   body_chars=64 -> window anchored to the sequence end instead.
+8. Temperature forwarding: ONE builder, qc_common.build_chat_payload
+   (temperature mandatory, key written unconditionally — a truthiness gate
+   drops the legitimate 0.0; temperature=None raises; seed only when given,
+   preserving prior wire behaviour). test_chat()'s inline payload left
+   untouched so every existing script's bytes on the wire are unchanged.
+   Regression covered three ways: unit, source inspection, and fake-server
+   WIRE assertions (0.25/777 arrive; 0.0 survives; seed absent when
+   unrequested) + a meta-test proving the assertions catch the old
+   truthiness-drop bug.
+9. run_all.py: additions are OPT-IN (--with-needles-v2 /
+   --with-consistency); default STEPS, gate order and verdict semantics
+   unchanged ({out_dir} placeholder added for artifact prefixes).
+10. NOTES.md created: temperature=0 is greedy decoding, NOT deterministic
+    inference; a determinism claim requires the engine's own deterministic
+    switch + batch-size-1 exclusive lane + exact per-request seed; consistency
+    verdicts must be quoted as "byte-exact repetition at temp-0 under the
+    observed configuration" otherwise.
+11. A tooling artifact corrupted three `api_key=args.api_key` call sites into
+    `api_key=*** while editing (caught by py_compile, not by the rendered
+    diff — grep/display were scrubbed too); repaired via byte-level string
+    surgery and re-verified by compile + suite.
+12. Verified: full suite `python3 -m unittest discover -s tests` = 52/52 OK
+    (incl. the 9 pre-existing qc_table tests); py_compile clean on every
+    touched module.
