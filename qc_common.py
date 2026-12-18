@@ -225,3 +225,125 @@ class Result:
                 json.dump(summary, f, indent=2)
             print("saved: " + args.save_result)
         raise SystemExit(0 if self.ok else 1)
+
+
+# ---------------------------------------------------------------- lane idle gate
+def lane_origin(base_url):
+    """Root URL (no /v1) for engine-native routes like /metrics."""
+    b = openai_base(base_url)
+    return b[:-3] if b.endswith("/v1") else b
+
+
+def lane_running_requests(base_url, api_key=None, timeout=10.0):
+    """tensorfold:num_requests_running from the engine's Prometheus /metrics.
+
+    Returns the summed gauge value, or None when /metrics is unreachable or
+    the gauge is absent (a gateway that does not proxy it must not block a
+    run -- the caller treats None as 'idle unknown', never as 0).
+    """
+    import re
+    headers = {"Authorization": "Bearer " + api_key} if api_key else {}
+    try:
+        req = urllib.request.Request(lane_origin(base_url) + "/metrics", headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+    except Exception:
+        return None
+    vals = re.findall(r"(?m)^tensorfold:num_requests_running(?:\{[^}]*\})?\s+([0-9eE.+-]+)", text)
+    if not vals:
+        return None
+    return sum(float(v) for v in vals)
+
+
+def wait_lane_idle(base_url, api_key=None, timeout=1800.0, poll_s=15.0, log=print):
+    """Block until the lane reports zero running requests (owner rule: a
+    concurrent or interrupted measurement is worthless). Never kills anything:
+    if the lane stays busy past `timeout`, returns state='timeout' and the
+    caller must refuse to measure. state='unknown' when /metrics is absent.
+    Returns {state, running, waited_s, polls}.
+    """
+    t0 = time.monotonic()
+    polls = 0
+    while True:
+        r = lane_running_requests(base_url, api_key)
+        polls += 1
+        if r is None:
+            return {"state": "unknown", "running": None,
+                    "waited_s": round(time.monotonic() - t0, 1), "polls": polls}
+        if r == 0:
+            return {"state": "idle", "running": 0,
+                    "waited_s": round(time.monotonic() - t0, 1), "polls": polls}
+        if time.monotonic() - t0 > timeout:
+            return {"state": "timeout", "running": r,
+                    "waited_s": round(time.monotonic() - t0, 1), "polls": polls}
+        log(f"lane busy: tensorfold:num_requests_running={r:g}; waiting {poll_s:g}s and "
+            f"re-checking (never killing anything)", flush=True)
+        time.sleep(poll_s)
+
+
+def numeric_summary(values):
+    """n/mean/sd/min/max over the non-None values; None-safe, empty-safe.
+    Spread matters as much as the mean on a shared lane (2026-12-17)."""
+    vs = [float(v) for v in values if v is not None]
+    if not vs:
+        return {"n": 0, "mean": None, "sd": None, "min": None, "max": None}
+    mean = sum(vs) / len(vs)
+    var = sum((x - mean) ** 2 for x in vs) / len(vs)
+    return {"n": len(vs), "mean": round(mean, 2), "sd": round(var ** 0.5, 2),
+            "min": round(min(vs), 2), "max": round(max(vs), 2)}
+
+
+# ---------------------------------------------------------------- timing record
+# ONE timing style for the suite (proven lineage: recipe tools' exact.py/bench.py
+# ttft, re-implemented here as qc_stream.stream_chat telemetry):
+#   pp_tps = prompt_tokens / ttft_s
+#   tg_tps = completion_tokens / (total_s - ttft_s)
+# Raw timers are ALWAYS persisted next to the derived rates so the derivation
+# is auditable. Non-streaming requests have no observable ttft: pp/tg are
+# null, never faked from round-trip time.
+def build_timing(st, usage, elapsed_s, running_before, running_after,
+                 reasoning_tokens, reasoning_tokens_source):
+    """st: the dict from qc_stream.stream_chat (None for a non-streaming arm)."""
+    ttft = st.get("ttft_s") if st else None
+    total = st.get("total_s") if st else elapsed_s
+    decode = (total - ttft) if (st and ttft is not None) else None
+    pt = (usage or {}).get("prompt_tokens")
+    ct = (usage or {}).get("completion_tokens")
+    pp = st.get("pp_tps") if st else None
+    tg = st.get("tg_tps") if st else None
+    cached = ((usage or {}).get("prompt_tokens_details") or {}).get("cached_tokens")
+    pp_unc = None
+    if st and cached and ttft and pt:
+        pp_unc = (pt - cached) / ttft
+
+    def _r(v, nd):
+        return None if v is None else round(v, nd)
+    valid = None
+    if running_before is not None and running_after is not None:
+        valid = (running_before == 0 and running_after == 0)
+    elif running_before is not None:
+        valid = (running_before == 0)
+    return {
+        "method": "stream" if st else "non-stream",
+        "ttft_s": _r(ttft, 3), "total_s": _r(total, 3), "decode_s": _r(decode, 3),
+        "prompt_tokens": pt, "completion_tokens": ct,
+        "reasoning_tokens": reasoning_tokens,
+        "reasoning_tokens_source": reasoning_tokens_source,
+        "cached_tokens": cached,
+        "pp_tps": _r(pp, 1), "tg_tps": _r(tg, 2), "pp_tps_uncached": _r(pp_unc, 1),
+        "lane_running_before": running_before, "lane_running_after": running_after,
+        "timing_valid": valid,
+    }
+
+
+def timing_line(tag, t):
+    """One printable line carrying pp and tg WITH the raw timers beside them,
+    so the derivation is auditable from the terminal output alone."""
+    if t is None:
+        return f"{tag}: TIMING unavailable (arm aborted before the request)"
+    return (f"{tag}: pp={t['pp_tps']} tok/s tg={t['tg_tps']} tok/s "
+            f"(ttft_s={t['ttft_s']} total_s={t['total_s']} decode_s={t['decode_s']} "
+            f"prompt_tokens={t['prompt_tokens']} completion_tokens={t['completion_tokens']} "
+            f"reasoning_tokens={t['reasoning_tokens']} cached_tokens={t['cached_tokens']} "
+            f"method={t['method']} lane_running={t['lane_running_before']}/{t['lane_running_after']} "
+            f"timing_valid={t['timing_valid']})")

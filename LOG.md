@@ -146,3 +146,77 @@ head into `corpora/`.
 12. Verified: full suite `python3 -m unittest discover -s tests` = 52/52 OK
     (incl. the 9 pre-existing qc_table tests); py_compile clean on every
     touched module.
+
+# Action log — arm timing, run ordering, grading contract, temperature probe (2026-12-17/18)
+
+Requested (owner directive): (1) time every needle arm (pp + tg from a real
+ttft, raw timers persisted alongside, keep --no-stream behind its flag);
+(2) run the 32K consistency gate BEFORE the needle sets in run_all and report
+its pp/tg the same way; (3) run the sets live with per-arm idle proof and
+mean/spread; (4) commit de-sensitized. Mid-work owner correction + retraction:
+recall/verdict from content ONLY (the verified-good grader at HEAD
+test_needles_v2.py:448/:508 — content-only, reasoning for diagnostics);
+fabricated split-count percentages were retracted and are NOT used anywhere;
+new priority: a temperature-honoring probe (the engine silently ignores
+fields — `model` included — so T may be ignored too); no artifact number may
+be quoted without proving the artifact exists.
+
+1. Followed the repo's ONE timing style rather than inventing one:
+   qc_stream.stream_chat (its ttft/total/pp_tps/tg_tps, hardened against the
+   2026-12-10 empty-read truncation) gained a `payload=` parameter so callers
+   keep qc_common.build_chat_payload as the single body builder (temperature
+   stays unconditional on the wire — the wire regression tests now cover the
+   streamed path too). build_timing/timing_line live in qc_common next to the
+   lane helpers; non-streaming arms keep pp/tg NULL (never faked from
+   round-trip time).
+2. test_needles_v2.py: streamed by default, --repeats N arms of one corpus
+   (run_all's named sets pass 3), per-arm artifacts (.arm<i>), persisted
+   timing block (ttft_s/total_s/decode_s/prompt_tokens/completion_tokens/
+   reasoning_tokens/cached_tokens + pp_tps/tg_tps + lane_running before/after
+   + timing_valid), printed pp/tg line beside the raw timers, per-set summary
+   with numeric_summary mean/sd/min/max across arms. New exit codes:
+   7 LANE_BUSY_TIMEOUT, 8 STREAM_STALL (partial text persisted first, N1-N5),
+   9 GRADER_STREAM_MISMATCH.
+3. Idle lane: qc_common.lane_running_requests parses
+   tensorfold:num_requests_running from the engine /metrics (None = unknown,
+   never 0); wait_lane_idle waits-and-rechecks (never kills anything) and the
+   clients refuse to measure past --idle-timeout. An arm whose post-read shows
+   a co-tenant is kept but marked timing_valid=false.
+4. Grading contract, structurally enforced: grade() receives content only
+   (docstring pins it); answer_omission_diagnostic parses content and
+   reasoning SEPARATELY (found_in/answer_omission/recall_union, persisted but
+   decision-inert) and the client aborts if grade().strict_recall ever
+   disagrees with the independent content-only parse. Fixtures pin the
+   behaviour with SYNTHETIC data only (reasoning-only answers never raise
+   recall or flip a verdict; merged input would print 40/40 where the truth
+   is 34/40).
+5. test_consistency.py now streams per repeat (same timing block, same idle
+   gate, --no-stream legacy kept), adds pp_tps_stats/tg_tps_stats to the
+   result: the T=0 32K run is the cheap baseline the needle arms read against.
+6. run_all.py: build_steps() pins the order — consistency (when enabled)
+   runs after the cheap gates and BEFORE every needle set, legacy and v2;
+   v2 steps pass --repeats 3 --timeout 7200 (an interrupted arm is worthless,
+   so the harness clock must not be the thing that ends it).
+7. test_temperature_probe.py: pinned prompt, no seed field, thinking on,
+   3x per temperature across T=0.01/1.0 on the gated-idle lane; verdict is a
+   collision test (any content+reasoning sha pair shared ACROSS temperatures
+   => TEMPERATURE_IGNORED — a whole multi-K-token generation matching
+   byte-for-byte across temperatures is not chance). Fake-endpoint fixtures
+   prove both directions (temperature-blind responder => IGNORED;
+   temperature-responsive => HONORED).
+8. tests/fake_endpoint.py extended (no GPU needed for any of the above):
+   real SSE bodies for stream=true (delay-before-write so ttft is real wire
+   time), GET /metrics with a scriptable tensorfold:num_requests_running
+   gauge (busy->idle transitions, missing-metrics path, co-tenant-appears
+   path are all fixture-proven). New fixtures: 20 tests (timing, content-only
+   grading, idle gate x4, repeats, ordering x3, probe x3, consistency timing
+   x3); suite now 72/72 OK.
+9. Tooling hazard recurred and was caught again: the display/edit pipeline
+   scrubbed api_key=None / "Bearer " literals into *** in written files;
+   repaired by byte-level surgery (grep -c '\*\*\*' over every touched file
+   is part of the commit gate now, alongside the secret scan).
+10. Live run on ds41f-micachi-2bpw-qual (TP=2, ctx 524288) via tailnet tunnel
+    to the head's :8000 — probe first (priority), then consistency x3 T=0,
+    then the two needle sets x3 arms T=1.0 thinking-on; per-arm idle proof
+    before/after; results under results/live-* (gitignored). Findings are
+    reported to the owner, not asserted here.

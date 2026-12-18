@@ -36,10 +36,32 @@ Each routine is a standalone script. All share the same CLI:
 
 Run directly, or via `run_all.py --with-needles-v2 --with-consistency` (they
 stay out of the default battery so its runtime and verdict keep their
-existing meaning). Corpora are **vendored** in `corpora/` with sha256 pinned
-in `test_needles_v2.NAMED_TESTS`; the client verifies the sha **before** any
-engine call and aborts on mismatch. `test_needles_v2.py --list-tests` prints
-the registry.
+existing meaning; the consistency gate is ordered **before every needle set**
+because it needs an idle lane and its T=0 short prompt is the cheap pp/tg
+baseline the heavy arms are compared against). Corpora are **vendored** in
+`corpora/` with sha256 pinned in `test_needles_v2.NAMED_TESTS`; the client
+verifies the sha **before** any engine call and aborts on mismatch.
+`test_needles_v2.py --list-tests` prints the registry.
+
+TIMING (2026-12-17): the request is **streamed by default** (qc_stream --
+the suite's ONE timing style) and every arm/repeat persists `pp_tps =
+prompt_tokens/ttft_s` and `tg_tps = completion_tokens/(total_s-ttft_s)`
+alongside the raw timers (`ttft_s`, `total_s`, `decode_s`, token counts,
+`cached_tokens`), printed on the verdict line so the derivation is auditable.
+`--no-stream` keeps the legacy non-streaming body (then pp/tg are null, never
+faked from round-trip time). `tensorfold:num_requests_running == 0` is read
+from `/metrics` before every timed send and re-read after: a busy lane is
+waited out (`--idle-timeout`, never killed); a persistently busy lane aborts
+the arm (`LANE_BUSY_TIMEOUT`, exit 7); an arm whose after-read shows a
+co-tenant carries `timing_valid: false`. `--repeats N` runs N timed arms
+(run_all's v2 steps use 3) and the summary adds mean/sd/min/max of pp/tg.
+
+GRADING CONTRACT (2026-12-18): recall and the verdict come from the assistant
+**content** stream only (the verified-good grader at HEAD
+`test_needles_v2.py:448/:508`). `reasoning_content` is parsed as an auditable
+DIAGNOSTIC (`found_in`, `answer_omission`, `recall_union`) that never feeds
+the basis; a runtime cross-check aborts with `GRADER_STREAM_MISMATCH`
+(exit 9) if the two content parses ever disagree.
 
 | Test name | Script / flags | What it checks | Pass bar |
 |-----------|----------------|----------------|----------|
@@ -56,6 +78,7 @@ an exact per-request seed (the script pins seed=42 unless `--no-seed`).
 
 | Script | Purpose |
 |--------|---------|
+| `test_temperature_probe.py` | **Temperature-honoring probe** (added 2026-12-18): one pinned prompt (calibrated via `/v1/tokenize`), no seed field, thinking on, sent `--repeats` times per temperature across `--temps` (default 0.01,1.0) on an idle lane; PASS (`TEMPERATURE_HONORED`, exit 0) iff **zero** (content_sha, reasoning_sha) pairs collide ACROSS temperatures — a full generation matching byte-for-byte at two temperatures means the engine ignored the field (it already ignores `model`), which voids every 'operating condition' claim. Every shot also yields pp/tg. The wire tests prove the client SENDS temperature; this probe is the only thing that measures whether the engine ACTS on it |
 | `qc_4b_tool_file.py` | **Gate 4b** (fleet rule 2026-10-13): real tool round trip reading a canary file from disk — model → tool_call → execute → tool result → final answer; asserts every required schema property is present with correct types, streamed deltas reassemble to the same arguments. Single-call smoke tests pass while real harness schemas fail — this gate catches that |
 | `test_ssd_restore.py` | SSD KV-restore coherence gate (GB10/LMCache): cold phase → engine restart → warm phase must show ttft_cold/ttft_warm >= 10, warm answer identical to cold (temp-0), needle recall exact. Run `--phase cold`, restart engine, `--phase warm --expect <cold.json>` |
 | `grade_needles_offline.py` | regrade a saved needle answer three ways (strict / tolerant / presence) so a FAIL is attributable without rerunning |

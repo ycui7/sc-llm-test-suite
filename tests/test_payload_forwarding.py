@@ -73,10 +73,15 @@ class TestBuilder(unittest.TestCase):
         src = inspect.getsource(qc_common.build_chat_payload)
         self.assertIn('"temperature": temperature', src.replace("'", '"'),
                       "temperature must be an unconditional dict entry, not gated on truthiness")
+        # the request-issuing function (run_arm since the 2026-12-17 timing
+        # refactor) must forward the CALLER's temperature -- not a default
+        # (the runner-never-passed-it incident)
+        req_src = inspect.getsource(test_needles_v2.run_arm)
+        self.assertIn("temperature=args.temperature", req_src,
+                      "test_needles_v2.run_arm must forward the CALLER's temperature")
+        # and every timed arm goes through that one request site
         main_src = inspect.getsource(test_needles_v2.main)
-        self.assertIn("temperature=args.temperature", main_src,
-                      "test_needles_v2.main must forward the CALLER's temperature, "
-                      "not a default (the runner-never-passed-it incident)")
+        self.assertIn("run_arm(", main_src)
 
 
 class TestWireForwarding(unittest.TestCase):
@@ -89,6 +94,9 @@ class TestWireForwarding(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_temperature_and_seed_reach_the_wire(self):
+        # Default path is the streamed, timed one (2026-12-17): temperature and
+        # seed must reach the wire there too -- the incident this file guards
+        # was a runner that silently defaulted the operating condition.
         ep = FakeEndpoint(responder=static_reply("nothing matching\n", "thinking..."))
         try:
             rc = run_v2(["--test", "common-word-needle-retrieval",
@@ -103,7 +111,22 @@ class TestWireForwarding(unittest.TestCase):
             self.assertEqual(body.get("seed"), 777,
                              "caller's seed did not reach the wire")
             self.assertEqual(body["model"], "fake-model")
-            self.assertIs(body["stream"], False)
+            self.assertIs(body["stream"], True)   # timing default
+            self.assertGreaterEqual(body["max_tokens"], 32768)
+        finally:
+            ep.close()
+
+    def test_no_stream_flag_keeps_the_legacy_body(self):
+        ep = FakeEndpoint(responder=static_reply("nothing matching\n", "thinking..."))
+        try:
+            rc = run_v2(["--test", "common-word-needle-retrieval", "--no-stream",
+                         "--temperature", "0.25", "--seed", "777"],
+                        ep.base_url, self.tmp.name)
+            self.assertEqual(rc.returncode, 1, rc.stdout + rc.stderr)
+            body = ep.chat_bodies()[0]
+            self.assertIs(body["stream"], False)          # pre-timing behaviour preserved
+            self.assertEqual(body.get("temperature"), 0.25)
+            self.assertEqual(body.get("seed"), 777)
             self.assertGreaterEqual(body["max_tokens"], 32768)
         finally:
             ep.close()

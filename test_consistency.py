@@ -12,7 +12,9 @@ completion_tokens with different bytes is precisely the blind spot that made
 an older grader report 10,555 tokens on a 98,223-token request.
 
 Artifacts: <out-prefix>.repeat<i>.content.txt / .reasoning.txt / .raw.json
-plus <out-prefix>.consistency.json (hashes, completion tokens, verdict).
+plus <out-prefix>.consistency.json (hashes, completion tokens, verdict, and
+per-repeat pp/tg timing with the raw timers: the repeat is streamed by default
+so ttft is measured, not assumed; --no-stream falls back to round-trip only).
 
 Read NOTES.md before quoting this verdict as 'deterministic': temperature=0
 is GREEDY decoding, not deterministic inference.
@@ -23,7 +25,10 @@ import os
 import sys
 import time
 
-from qc_common import openai_base, http_json, build_chat_payload  # noqa: E402
+from qc_common import (openai_base, http_json, build_chat_payload,        # noqa: E402
+                       lane_running_requests, wait_lane_idle, numeric_summary,
+                       build_timing, timing_line)
+from qc_stream import stream_chat, StreamStall  # noqa: E402
 from qc_consistency import (TARGET_TOKENS, TOL_FRAC, MIN_REPEATS, MIN_MAX_TOKENS,
                             calibrate_body_chars, build_consistency_prompt,
                             consistency_decision, sha256_text)  # noqa: E402
@@ -60,6 +65,17 @@ def main():
     ap.add_argument("--out-prefix", required=True, help="artifact basename (no extension)")
     ap.add_argument("--save-result", default=None,
                     help="write JSON summary to this path")
+    ap.add_argument("--no-stream", action="store_true", default=False,
+                    help="legacy non-streaming repeat: no ttft observable, pp/tg are null "
+                         "(streaming is the default BECAUSE it is how timing is taken)")
+    ap.add_argument("--idle-timeout", type=float, default=3600.0,
+                    help="max seconds to wait for tensorfold:num_requests_running==0 before "
+                         "aborting the run (LANE_BUSY_TIMEOUT); the lane is never killed")
+    ap.add_argument("--idle-poll", type=float, default=15.0,
+                    help="seconds between /metrics re-checks while waiting for an idle lane")
+    ap.add_argument("--no-idle-gate", action="store_true",
+                    help="skip the busy-gauge gate (gateways without /metrics; timings then "
+                         "carry lane_running=unknown and are not provable idle)")
     args = ap.parse_args()
 
     if args.max_tokens < MIN_MAX_TOKENS:
@@ -101,7 +117,10 @@ def main():
     print(f"prompt: {meta['n_words']} words, window {meta['ask_start']}..{meta['ask_end']}, "
           f"{len(prompt)} chars, prompt_seed={args.prompt_seed}", flush=True)
 
-    # ---- send the identical bytes N times at temperature 0
+    # ---- send the identical bytes N times at temperature 0, each arm timed.
+    # Timing is streaming (qc_stream is the suite's ONE timing style; the
+    # recipe tools' exact.py/bench.py printed ttft the same way). --no-stream
+    # restores the legacy round-trip-only request; pp/tg then stay null.
     repeats = []
     for i in range(args.repeats):
         # build_chat_payload is the ONE request-body builder: temperature goes
@@ -110,41 +129,108 @@ def main():
         payload = build_chat_payload(args.model,
                                      [{"role": "user", "content": prompt}],
                                      temperature=0.0, max_tokens=args.max_tokens,
-                                     seed=seed, stream=False)
+                                     seed=seed, stream=not args.no_stream)
         if args.thinking == "off":
             payload["thinking"] = False
-        t0 = time.monotonic()
-        resp = http_json(args.base_url, "/chat/completions", args.api_key,
-                         payload, timeout=args.timeout)
-        el = time.monotonic() - t0
-        try:
-            choice = resp["choices"][0]
-            msg = choice.get("message", {}) or {}
-        except (KeyError, IndexError, TypeError):
-            raise SystemExit("FATAL: bad response shape: " + json.dumps(resp)[:400])
-        content = msg.get("content") or ""
-        reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
-        usage = resp.get("usage", {}) or {}
+
+        # idle-lane gate before EVERY timed send (owner rule: a concurrent
+        # measurement is worthless; wait and re-check, never kill anything)
+        running_before, idle_state = None, "skipped"
+        if not args.no_idle_gate:
+            gate = wait_lane_idle(args.base_url, args.api_key,
+                                  timeout=args.idle_timeout, poll_s=args.idle_poll)
+            running_before, idle_state = gate["running"], gate["state"]
+            if gate["state"] == "timeout":
+                raise SystemExit(
+                    f"LANE_BUSY_TIMEOUT repeat {i}: tensorfold:num_requests_running="
+                    f"{gate['running']:g} persisted {gate['waited_s']}s over {gate['polls']} "
+                    f"polls; refusing to run the byte-exact gate on a non-idle lane "
+                    f"(waiting, never killing anything)")
+            if gate["state"] == "unknown":
+                print("WARN: /metrics or tensorfold:num_requests_running unavailable -- lane "
+                      "idle UNKNOWN; timings will not be provable idle", flush=True)
+
+        st = None
+        if not args.no_stream:
+            try:
+                st = stream_chat(args.base_url, args.api_key, args.model, None,
+                                 payload=payload, timeout=args.timeout)
+            except StreamStall as e:
+                p = e.partial
+                with open(f"{args.out_prefix}.repeat{i}.content.txt", "w",
+                          encoding="utf-8") as f:
+                    f.write(p.get("content", ""))
+                with open(f"{args.out_prefix}.repeat{i}.reasoning.txt", "w",
+                          encoding="utf-8") as f:
+                    f.write(p.get("reasoning", ""))
+                raise SystemExit(f"STREAM_STALL repeat {i}: {e} -- partial text persisted; "
+                                 f"refusing to score a cut stream")
+            except (Exception,) as e:  # noqa: BLE001 - transport failure = clean fail, not traceback
+                raise SystemExit(f"REQUEST_FAILED repeat {i}: {type(e).__name__}: {e}")
+            content = st["content"]
+            reasoning = st["reasoning"]
+            usage = st["usage"] or {}
+            finish = st["finish"]
+            el = st["total_s"]
+            raw_doc = {"object": "chat.completion(assembled-from-SSE)",
+                       "choices": [{"message": {"content": content,
+                                                "reasoning_content": reasoning},
+                                    "finish_reason": finish}],
+                       "usage": usage,
+                       "stream_telemetry": {k: st[k] for k in
+                                            ("ttft_s", "total_s", "decode_s", "pp_tps",
+                                             "tg_tps", "n_chunks")}}
+        else:
+            t0 = time.monotonic()
+            try:
+                resp = http_json(args.base_url, "/chat/completions", args.api_key,
+                                 payload, timeout=args.timeout)
+            except Exception as e:  # noqa: BLE001
+                raise SystemExit(f"REQUEST_FAILED repeat {i}: {type(e).__name__}: {e}")
+            el = time.monotonic() - t0
+            try:
+                choice = resp["choices"][0]
+                msg = choice.get("message", {}) or {}
+            except (KeyError, IndexError, TypeError):
+                raise SystemExit("FATAL: bad response shape: " + json.dumps(resp)[:400])
+            content = msg.get("content") or ""
+            reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
+            usage = resp.get("usage", {}) or {}
+            finish = choice.get("finish_reason")
+            raw_doc = resp
+        running_after = lane_running_requests(args.base_url, args.api_key) \
+            if not args.no_idle_gate else None
+        reasoning_tokens = ((usage.get("completion_tokens_details") or {})
+                            .get("reasoning_tokens")
+                            or (st.get("reasoning_tokens") if st else None))
+        timing = build_timing(st, usage, el, running_before, running_after,
+                              reasoning_tokens,
+                              "usage.completion_tokens_details" if reasoning_tokens is not None
+                              else None)
         # persist raw text first: the verdict must stay provable (N1-N5 rule)
         with open(f"{args.out_prefix}.repeat{i}.content.txt", "w", encoding="utf-8") as f:
             f.write(content)
         with open(f"{args.out_prefix}.repeat{i}.reasoning.txt", "w", encoding="utf-8") as f:
             f.write(reasoning)
         with open(f"{args.out_prefix}.repeat{i}.raw.json", "w", encoding="utf-8") as f:
-            json.dump(resp, f, ensure_ascii=False)
+            json.dump(raw_doc, f, ensure_ascii=False)
         repeats.append({"index": i, "content": content, "reasoning": reasoning,
-                        "usage": usage, "finish": choice.get("finish_reason"),
-                        "elapsed_s": round(el, 1)})
-        print(f"repeat {i}: finish={choice.get('finish_reason')} "
+                        "usage": usage, "finish": finish,
+                        "elapsed_s": round(el, 1), "timing": timing,
+                        "idle_gate": idle_state})
+        print(f"repeat {i}: finish={finish} "
               f"content_chars={len(content)} reasoning_chars={len(reasoning)} "
               f"completion_tokens={usage.get('completion_tokens')} elapsed={el:.0f}s",
               flush=True)
+        print(timing_line(f"REPEAT {i}", timing), flush=True)
 
     # ---- verdict rests on byte hashes of both streams, never on token counts
     d = consistency_decision(repeats)
     for pr, r in zip(d["per_repeat"], repeats):
         pr["finish"] = r["finish"]
         pr["elapsed_s"] = r["elapsed_s"]
+        pr["timing"] = r["timing"]
+        pr["idle_gate"] = r["idle_gate"]
     result = {
         "test": "temperature-0-consistency",
         "model": args.model, "base_url": args.base_url,
@@ -160,6 +246,12 @@ def main():
         "calibration_iters": cal["iters"],
         "prompt_meta": {k: v for k, v in meta.items() if k != "ask_words"},
         "prompt_sha256": sha256_text(prompt),
+        # pp/tg baseline: the T=0 short-prompt run doubles as the cheap engine
+        # speed baseline the long needle arms are compared against (run_all
+        # runs it FIRST so no needle arm can disturb it).
+        "timing_method": "non-stream" if args.no_stream else "stream",
+        "pp_tps_stats": numeric_summary([r["timing"]["pp_tps"] for r in repeats]),
+        "tg_tps_stats": numeric_summary([r["timing"]["tg_tps"] for r in repeats]),
         "note": "temperature=0 is greedy decoding, NOT deterministic inference -- see NOTES.md",
     }
     print("\nrepeat | content sha256 | reasoning sha256 | completion_tokens", flush=True)

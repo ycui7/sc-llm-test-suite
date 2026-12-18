@@ -14,7 +14,30 @@ while the comparison is still live. This runner keeps the SAME filler provenance
      (word, compound, invented, interference-group) and by document decile, so a spatial defect and a
      class defect are distinguishable instead of both reading as "one family lost".
 
-Pass criterion is strict: zero absent, zero wrong-value, zero fabricated, zero duplicates.
+GRADING CONTRACT (owner directive 2026-12-18, verified form): the PASS/FAIL and the recall of an
+arm are computed from the assistant CONTENT stream ONLY. That is what the verified-good instrument
+did: the original maxcodeword grader took `ans = msg.get("content") or ""` (HEAD
+test_needles_v2.py:448), read reasoning_content only for persistence/accounting (:452), and scored
+`g = grade(ans, needles)` (:508); the 1217q head copy (sha256 6388d481...) is identical at those
+lines. A merged content+reasoning grader would credit answers the reply never actually gave, so
+reasoning is parsed ONLY as an auditable diagnostic (found_in / answer_omission / recall_union)
+that must never feed the recall denominator or the verdict. The two parses are cross-checked at
+runtime: if grade()'s strict_recall ever disagrees with the independent content-only diagnostic
+parse, the run aborts with GRADER_STREAM_MISMATCH instead of quietly grading the wrong stream.
+
+TIMING (added 2026-12-17): every arm is also a free engine speed test. The request is streamed
+(qc_stream.stream_chat -- the suite's ONE timing style, same ttft approach as the recipe tools'
+bench/exact prior art) and the grade JSON + verdict line carry pp_tps = prompt_tokens/ttft and
+tg_tps = completion_tokens/(total-ttft) alongside the raw timers so the derivation is auditable.
+`--no-stream` restores the legacy non-streaming request (timers degrade: no ttft, pp/tg null,
+never faked from round-trip time). `--repeats N` runs N timed arms of the same corpus (the named
+sets operate at 3 arms) with a per-set summary giving mean and spread of pp/tg -- spread matters
+on a shared lane. `tensorfold:num_requests_running == 0` is asserted from /metrics before each arm
+and re-read after; a persistently busy lane aborts the arm (LANE_BUSY_TIMEOUT) rather than measure
+it, and an arm whose gauge was non-zero around it carries timing_valid=False.
+
+Pass criterion is strict: zero absent, zero wrong-value, zero fabricated, zero duplicates
+-- counted from CONTENT only.
 """
 import argparse
 import collections
@@ -29,7 +52,9 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_needles import load_story  # identical filler text preparation as the legacy arms  # noqa: E402
-from qc_common import build_chat_payload  # the ONE request-body builder  # noqa: E402
+from qc_common import (build_chat_payload, lane_running_requests,  # noqa: E402
+                       wait_lane_idle, numeric_summary, build_timing, timing_line)
+from qc_stream import stream_chat, StreamStall  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORPORA_DIR = os.path.join(HERE, "corpora")
@@ -44,6 +69,9 @@ CORPORA_DIR = os.path.join(HERE, "corpora")
 #     ENGINE TOKEN count 5..64 (fields: tokens, letters, pos), seed 5150.
 # N1-N5 lesson: arms that saved only grades became unprovable. Every run of a
 # named test persists raw content AND reasoning_content next to the grade.
+# Exit codes: 0 PASS, 1 FAIL, 3 REQUEST_FAILED, 4 EMPTY_CONTENT,
+#             5 INVALID_TRUNCATED, 6 TOKEN_ACCOUNTING_MISMATCH,
+#             7 LANE_BUSY_TIMEOUT, 8 STREAM_STALL, 9 GRADER_STREAM_MISMATCH.
 # ---------------------------------------------------------------------------
 NAMED_TESTS = {
     "common-word-needle-retrieval": {
@@ -97,7 +125,10 @@ def check_token_accounting(parsed_tokens, completion_tokens, tol=TOKEN_ACCOUNTIN
     based on could not account for what the engine said it generated. If the
     tokenized assistant text (content + reasoning_content) diverges from
     usage.completion_tokens by MORE THAN tol, the measurement is void — the
-    grader is blind to something, or usage is lying. Fail loudly."""
+    grader is blind to something, or usage is lying. Fail loudly.
+
+    NOTE: this gate ACCOUNTS FOR GENERATION VOLUME (both streams) and is not a
+    grading path. Grading itself is content-only; see the module docstring."""
     if not completion_tokens or completion_tokens <= 0:
         return {"ok": True, "status": "skipped-no-usage", "parsed_tokens": parsed_tokens,
                 "completion_tokens": completion_tokens, "divergence": None,
@@ -261,6 +292,11 @@ def count_tokens(base_url, model, text, timeout=120.0, api_key=None):
 
 
 def grade(answer_text, needles):
+    """Strict grade of ONE text stream -- the caller MUST pass the assistant
+    CONTENT only (owner contract 2026-12-18, matching the verified-good
+    grader at HEAD test_needles_v2.py:448/:508). Never concatenate reasoning
+    into this argument: words answered only in reasoning_content are NOT
+    answers the model gave, and crediting them manufactures recall."""
     exp = {x["word"]: str(x["value"]) for x in needles}
     meta = {x["word"]: x for x in needles}
     seen = {}
@@ -307,6 +343,288 @@ def grade(answer_text, needles):
     }
 
 
+def parse_correct_words(text, needles):
+    """Set of needle words CORRECTLY answered (<word> => <value>) in one text stream."""
+    exp = {x["word"]: str(x["value"]) for x in needles}
+    seen = {}
+    for m in ANSWER_RE.finditer(text or ""):
+        w, v = m.group(1), m.group(2)
+        if w not in seen:
+            seen[w] = v
+    return {w for w, v in seen.items() if exp.get(w) == v}
+
+
+def answer_omission_diagnostic(content, reasoning, needles):
+    """Diagnostics ONLY: where did correct answers actually appear?
+
+    If the answer text omits words that the reasoning answered, that is an
+    ANSWER OMISSION: the retrieval worked but the report dropped it. It is
+    persisted (found_in / answer_omission / recall_union) so the omission is
+    visible instead of hidden -- and it must never feed the recall denominator
+    or the verdict (the client cross-checks grade(content).strict_recall
+    against recall_content_only and aborts on disagreement)."""
+    cc = parse_correct_words(content, needles)
+    rc = parse_correct_words(reasoning, needles)
+    union = cc | rc
+    n = len(needles)
+    return {
+        "grading_stream": "content-only",
+        "found_in": {"both": len(cc & rc), "content_only": len(cc - rc),
+                     "reasoning_only": len(rc - cc), "neither": n - len(union)},
+        "recall_content_only": len(cc),
+        "recall_union": len(union),
+        "answer_omission_count": len(union - cc),
+        "answer_omission": sorted(union - cc),
+    }
+
+
+def persist_text(base, ans, reason, raw_doc):
+    """Persist the RAW assistant text BEFORE any early exit (N1-N5 rule):
+    content, reasoning and the raw response are kept even when a later check
+    refuses to score, so the postmortem never has to guess what the engine
+    actually said. The reasoning file is written even when empty so 'absent'
+    and 'empty' stay distinguishable."""
+    with open(base + ".answer.txt", "w", encoding="utf-8") as f:
+        f.write(ans)
+    with open(base + ".reasoning.txt", "w", encoding="utf-8") as f:
+        f.write(reason)
+    with open(base + ".raw.json", "w", encoding="utf-8") as f:
+        json.dump(raw_doc, f, ensure_ascii=False)
+
+
+def run_arm(args, prompt, needles, budget, base, arm_i, n_arms):
+    """One timed, idle-gated arm. Returns (exit_code, record) where record has
+    'grade' and 'timing' when the arm reached grading."""
+    messages = [{"role": "user", "content": prompt}]
+    tag = f"arm {arm_i}" if n_arms > 1 else "arm"
+
+    # ---- idle-lane gate (owner rule: a concurrent measurement is worthless)
+    running_before, idle_state = None, "skipped"
+    if not args.no_idle_gate:
+        gate = wait_lane_idle(args.base_url, args.api_key,
+                              timeout=args.idle_timeout, poll_s=args.idle_poll)
+        running_before, idle_state = gate["running"], gate["state"]
+        if gate["state"] == "timeout":
+            print(f"LANE_BUSY_TIMEOUT {tag}: tensorfold:num_requests_running={gate['running']:g} "
+                  f"persisted {gate['waited_s']}s over {gate['polls']} polls; refusing to measure "
+                  f"a non-idle lane (waiting, never killing anything)", flush=True)
+            return 7, {"arm": arm_i, "fatal": "lane_busy_timeout"}
+        if gate["state"] == "unknown":
+            print(f"WARN: /metrics or tensorfold:num_requests_running unavailable -- lane idle "
+                  f"UNKNOWN; timings will not be provable idle", flush=True)
+
+    payload = build_chat_payload(args.model, messages, temperature=args.temperature,
+                                 max_tokens=budget, seed=args.seed,
+                                 stream=not args.no_stream)
+    if args.thinking == "off":
+        payload["thinking"] = False
+
+    st = None
+    if not args.no_stream:
+        # Streaming is how the timing is taken: ttft must come from the wire,
+        # not be faked as round-trip time (qc_stream is the proven style).
+        try:
+            st = stream_chat(args.base_url, args.api_key, args.model, None,
+                             payload=payload, timeout=args.timeout)
+        except StreamStall as e:
+            p = e.partial
+            persist_text(base, p.get("content", ""), p.get("reasoning", ""),
+                         {"object": "chat.completion.partial-from-SSE",
+                          "error": "stream_stall", "usage": p.get("usage"),
+                          "finish_reason": p.get("finish"), "telemetry": p})
+            print(f"STREAM_STALL {tag}: {e} -- partial text persisted to {base}.* "
+                  f"(n_chunks={p.get('n_chunks')}); refusing to score a cut stream", flush=True)
+            return 8, {"arm": arm_i, "fatal": "stream_stall", "detail": str(e)[:200]}
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as e:
+            detail = ""
+            reader = getattr(e, "read", None)
+            if callable(reader):
+                try:
+                    detail = reader().decode()[:600]
+                except Exception:
+                    detail = ""
+            print(f"REQUEST_FAILED {tag}: {type(e).__name__}: {e} {detail}", flush=True)
+            return 3, {"arm": arm_i, "fatal": "request_failed", "detail": str(e)[:200]}
+        ans = st["content"]
+        reason = st["reasoning"]
+        usage = st["usage"] or {}
+        finish = st["finish"]
+        el = st["total_s"]
+        raw_doc = {"object": "chat.completion(assembled-from-SSE)",
+                   "choices": [{"message": {"content": ans, "reasoning_content": reason},
+                                "finish_reason": finish}],
+                   "usage": usage,
+                   "stream_telemetry": {k: st[k] for k in
+                                        ("ttft_s", "total_s", "decode_s", "pp_tps",
+                                         "tg_tps", "n_chunks")}}
+    else:
+        # Legacy non-streaming path kept alive behind --no-stream: no ttft is
+        # observable, so pp/tg are null (never faked from round-trip time).
+        headers = {"Content-Type": "application/json"}
+        if args.api_key:
+            headers["Authorization"] = "Bearer " + args.api_key
+        req = urllib.request.Request(
+            args.base_url.rstrip("/") + "/chat/completions",
+            data=json.dumps(payload).encode(), headers=headers)
+        t0 = time.time()
+        try:
+            with urllib.request.urlopen(req, timeout=args.timeout) as r:
+                body = json.loads(r.read().decode())
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as e:
+            detail = ""
+            reader = getattr(e, "read", None)
+            if callable(reader):
+                try:
+                    detail = reader().decode()[:600]
+                except Exception:
+                    detail = ""
+            print(f"REQUEST_FAILED {tag}: {type(e).__name__}: {e} {detail}", flush=True)
+            return 3, {"arm": arm_i, "fatal": "request_failed", "detail": str(e)[:200]}
+        el = time.time() - t0
+        choice = body["choices"][0]
+        msg = choice.get("message", {}) or {}
+        ans = msg.get("content") or ""
+        # Read BOTH reasoning keys (qc_common.chat reads both): a stack that folds
+        # CoT into 'reasoning' must not become invisible to the accounting guard or
+        # the persisted artifacts -- that invisibility IS the grader blind spot.
+        reason = msg.get("reasoning_content") or msg.get("reasoning") or ""
+        usage = body.get("usage", {}) or {}
+        finish = choice.get("finish_reason")
+        raw_doc = body
+
+    running_after = lane_running_requests(args.base_url, args.api_key) \
+        if not args.no_idle_gate else None
+
+    persist_text(base, ans, reason, raw_doc)
+    if not ans.strip():
+        print(f"EMPTY_CONTENT {tag}: finish={finish} reasoning_chars={len(reason)} "
+              f"elapsed={el:.0f}s -- raise --max-tokens", flush=True)
+        return 4, {"arm": arm_i, "fatal": "empty_content"}
+    if finish == "length":
+        print(f"INVALID_TRUNCATED {tag}: completion hit max_tokens={budget} "
+              f"(completion_tokens={usage.get('completion_tokens')}, "
+              f"reasoning_chars={len(reason)}); raise --per-line-allow above "
+              f"{len(needles)}*100 -- refusing to score a truncated answer", flush=True)
+        return 5, {"arm": arm_i, "fatal": "truncated"}
+
+    # ---- token accounting (generation VOLUME across both streams; NOT grading)
+    try:
+        content_tokens = count_tokens(args.base_url, args.model, ans, api_key=args.api_key,
+                                      timeout=min(args.timeout, 120.0)) if ans else 0
+        reason_tokens = (count_tokens(args.base_url, args.model, reason, api_key=args.api_key,
+                                      timeout=min(args.timeout, 120.0)) if reason else 0)
+        parsed_tokens = content_tokens + reason_tokens
+        tok_method = "tokenize"
+        rsrc = "tokenize(content)+tokenize(reasoning)"
+    except Exception as e:
+        # /tokenize unavailable (some gateways drop it): coarse estimate, marked as such.
+        content_tokens, reason_tokens = len(ans) // 4, len(reason) // 4
+        parsed_tokens = content_tokens + reason_tokens
+        tok_method = f"chars/4-fallback({type(e).__name__})"
+        rsrc = tok_method
+    reasoning_tokens = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+    if reasoning_tokens is None and st is not None:
+        reasoning_tokens = st.get("reasoning_tokens")
+    if reasoning_tokens is None:
+        reasoning_tokens, rsrc = reason_tokens, f"{rsrc}; reasoning estimate"
+    acc = check_token_accounting(parsed_tokens, usage.get("completion_tokens"))
+    acc["method"] = tok_method
+    if not acc["ok"]:
+        print(f"TOKEN_ACCOUNTING_MISMATCH {tag}: tokenized assistant text = {acc['parsed_tokens']} "
+              f"tokens ({tok_method}) but usage.completion_tokens = {acc['completion_tokens']} "
+              f"-- divergence {acc['divergence']:.1%} > {acc['tolerance']:.0%}. The grader "
+              f"cannot account for what the engine says it generated (same blind spot as the "
+              f"10,555-vs-98,223 arm). Raw text was persisted to {base}.answer.txt / "
+              f".reasoning.txt / .raw.json BEFORE this failure; refusing to score.", flush=True)
+        return 6, {"arm": arm_i, "fatal": "token_accounting", "accounting": acc}
+
+    # ---- GRADE: content stream ONLY (owner contract). reasoning is a
+    # diagnostic parsed independently; the cross-check below is the loud guard
+    # against any future merge of the two streams into the verdict.
+    g = grade(ans, needles)
+    diag = answer_omission_diagnostic(ans, reason, needles)
+    if g["strict_recall"] != diag["recall_content_only"]:
+        print(f"GRADER_STREAM_MISMATCH {tag}: grade() scored {g['strict_recall']} but the "
+              f"independent content-only parse says {diag['recall_content_only']}. "
+              f"Something merged the streams. Refusing to score.", flush=True)
+        return 9, {"arm": arm_i, "fatal": "grader_stream_mismatch"}
+
+    timing = build_timing(st, usage, el, running_before, running_after,
+                          reasoning_tokens, rsrc)
+    g.update({
+        "elapsed_s": round(el, 1),
+        "finish_reason": finish,
+        "usage": usage,
+        "temperature": args.temperature,
+        "thinking": args.thinking,
+        "idle_gate": idle_state,
+        "test": args.test,
+        "corpus": os.path.basename(args.corpus_path),
+        "corpus_sha256": args.corpus_sha,
+        "answer_sha256": sha256_text(ans),
+        "reasoning_sha256": sha256_text(reason),
+        "artifacts": {"content": base + ".answer.txt", "reasoning": base + ".reasoning.txt",
+                      "raw": base + ".raw.json", "grade": base + ".grade.json"},
+        "token_accounting": acc,
+        "haystack": args.haystack_receipt,
+        "out_tokens_approx": len(ans) // 4,
+        "timing": timing,
+    })
+    g.update(diag)
+    if any("tokens" in x for x in needles):
+        g["token_length_bins"] = token_length_bins(needles, g)
+    g["position_deciles"] = position_decile_table(needles, g)
+    with open(base + ".grade.json", "w", encoding="utf-8") as f:
+        json.dump(g, f, indent=2)
+
+    n = g["n_expected"]
+    print(f"strict_recall={g['strict_recall']}/{n} parsed={g['n_parsed']} "
+          f"absent={len(g['absent'])} wrong_value={len(g['wrong_value'])} "
+          f"fabricated={len(g['fabricated'])} dups={g['duplicates']} "
+          f"finish={g['finish_reason']} elapsed={g['elapsed_s']}s "
+          f"prompt_tokens={usage.get('prompt_tokens')} completion_tokens={usage.get('completion_tokens')} "
+          f"token_accounting={acc['status']}", flush=True)
+    print(f"recall_content_only={diag['recall_content_only']}/{n} "
+          f"({diag['recall_content_only'] / n:.3f})  [VERDICT BASIS]   "
+          f"recall_union={diag['recall_union']}/{n} ({diag['recall_union'] / n:.3f}) "
+          f"[diagnostic ONLY]  found_in={diag['found_in']} "
+          f"answer_omission={diag['answer_omission_count']}", flush=True)
+    print(timing_line(f"{tag.upper()}", timing), flush=True)
+    print(f"failures_by_class={g['failures_by_class']}", flush=True)
+    print(f"failures_by_decile={g['failures_by_decile']}", flush=True)
+    if "token_length_bins" in g:
+        print("token-length-bin miss table (engine tokens per needle):", flush=True)
+        for b in g["token_length_bins"]:
+            rate = "n/a " if b["miss_rate"] is None else f"{b['miss_rate']:.1%}"
+            print(f"  tokens {b['label']:>12}  expected={b['expected']:<5} "
+                  f"missed={b['missed']:<4} miss_rate={rate}", flush=True)
+    print("per-position decile table (miss rate with denominators):", flush=True)
+    for r in g["position_deciles"]:
+        rate = "n/a " if r["miss_rate"] is None else f"{r['miss_rate']:.1%}"
+        print(f"  decile {r['decile']} [{r['range']}] expected={r['expected']:<5} "
+              f"missed={r['missed']:<4} miss_rate={rate}", flush=True)
+    if g["absent"]:
+        print("absent sample:", g["absent"][:12], flush=True)
+    if g["wrong_value"]:
+        exp_map = {x["word"]: str(x["value"]) for x in needles}
+        print("wrong_value sample:",
+              [(w, f"expected={exp_map[w]}", f"got={g['parsed'].get(w)}") for w in g["wrong_value"][:6]],
+              flush=True)
+    if g["fabricated"]:
+        print("fabricated sample:", g["fabricated"][:12], flush=True)
+    print(f"VERDICT {g['verdict']}", flush=True)
+    return (0 if g["verdict"] == "PASS" else 1), {"arm": arm_i, "grade": g, "timing": timing}
+
+
+def arm_record_out(r):
+    """JSON-safe view of an arm record: no 'parsed' dict (kept in grade.json)."""
+    out = {k: v for k, v in r.items() if k != "grade"}
+    g = r.get("grade")
+    if g:
+        out["grade"] = {k: v for k, v in g.items() if k != "parsed"}
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--corpus", default=None,
@@ -327,6 +645,10 @@ def main():
     ap.add_argument("--seed", type=int, default=None,
                     help="per-request seed forwarded to the engine; omit to send no seed field. "
                          "Whether the engine honors it must be verified by probe, not assumed.")
+    ap.add_argument("--repeats", type=int, default=1,
+                    help="timed arms to run of the same corpus (the named sets operate at 3; "
+                         "with N>1 artifacts get a .arm<i> suffix and a summary with mean and "
+                         "spread of pp/tg is printed and saved)")
     ap.add_argument("--max-tokens", type=int, default=0,
                     help="0 = use the legacy reservation min(n*per-line-allow, ctx-prompt-margin)")
     ap.add_argument("--ctx", type=int, default=1_048_576, help="served context window")
@@ -343,9 +665,21 @@ def main():
     ap.add_argument("--thinking", default="on", choices=["on", "off"],
                     help="normal operating condition is thinking on")
     ap.add_argument("--out-prefix", required=True, help="artifact basename (no extension)")
-    ap.add_argument("--no-stream", action="store_true", default=True)
+    ap.add_argument("--no-stream", action="store_true", default=False,
+                    help="legacy non-streaming request: no ttft observable, pp/tg are null "
+                         "(streaming is the default BECAUSE it is how timing is taken)")
+    ap.add_argument("--idle-timeout", type=float, default=3600.0,
+                    help="max seconds to wait for tensorfold:num_requests_running==0 before "
+                         "aborting an arm (LANE_BUSY_TIMEOUT); the lane is never killed")
+    ap.add_argument("--idle-poll", type=float, default=15.0,
+                    help="seconds between /metrics re-checks while waiting for an idle lane")
+    ap.add_argument("--no-idle-gate", action="store_true",
+                    help="skip the busy-gauge gate (gateways without /metrics; timings then "
+                         "carry lane_running=unknown and are not provable idle)")
     args = ap.parse_args()
 
+    if args.repeats < 1:
+        raise SystemExit("FATAL: --repeats must be >= 1")
     if args.list_tests:
         print(json.dumps(NAMED_TESTS, indent=2))
         sys.exit(0)
@@ -412,168 +746,89 @@ def main():
     # ONE builder (qc_common.build_chat_payload): temperature is forwarded from
     # the caller UNCONDITIONALLY -- the historical incident was a runner that
     # never passed it while the client default of 1.0 silently governed every
-    # 'operating condition' claim. Seed is sent only when explicitly asked for.
-    payload = build_chat_payload(args.model, [{"role": "user", "content": prompt}],
-                                 temperature=args.temperature, max_tokens=budget,
-                                 seed=args.seed, stream=False)
-    if args.thinking == "off":
-        payload["thinking"] = False
+    # 'operating condition' claim. Whether the ENGINE honors it is a separate
+    # question: test_temperature_probe.py measures that, never assume it.
+    # Seed is sent only when explicitly asked for.
+    args.corpus_path = corpus_path
+    args.corpus_sha = corpus_sha
+    args.haystack_receipt = receipt
 
-    t0 = time.time()
-    headers = {"Content-Type": "application/json"}
-    if args.api_key:
-        headers["Authorization"] = "Bearer " + args.api_key
-    req = urllib.request.Request(
-        args.base_url.rstrip("/") + "/chat/completions",
-        data=json.dumps(payload).encode(),
-        headers=headers,
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=args.timeout) as r:
-            body = json.loads(r.read().decode())
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as e:
-        reader = getattr(e, "read", None)
-        detail = ""
-        if callable(reader):
-            try:
-                detail = reader().decode()[:600]
-            except Exception:
-                detail = ""
-        print(f"REQUEST_FAILED: {type(e).__name__}: {e} {detail}", flush=True)
-        sys.exit(3)
-    el = time.time() - t0
+    records = []
+    first_nonzero = 0
+    for i in range(args.repeats):
+        base = args.out_prefix if args.repeats == 1 else f"{args.out_prefix}.arm{i}"
+        if args.repeats > 1:
+            print(f"\n----- {args.test or os.path.basename(corpus_path)}: "
+                  f"ARM {i}/{args.repeats - 1} -----", flush=True)
+        code, rec = run_arm(args, prompt, needles, budget, base, i, args.repeats)
+        records.append(rec)
+        if code != 0 and first_nonzero == 0:
+            first_nonzero = code
+        if args.repeats == 1:
+            # Single-arm mode keeps the original contract: the arm's exit code
+            # IS the process exit code (run_all and the fixtures depend on it).
+            _finish_single(args, rec)
+            sys.exit(code)
 
-    choice = body["choices"][0]
-    msg = choice.get("message", {}) or {}
-    ans = msg.get("content") or ""
-    # Read BOTH reasoning keys (qc_common.chat reads both): a stack that folds
-    # CoT into 'reasoning' must not become invisible to the accounting guard or
-    # the persisted artifacts -- that invisibility IS the grader blind spot.
-    reason = msg.get("reasoning_content") or msg.get("reasoning") or ""
-    usage = body.get("usage", {})
-    base = args.out_prefix
-    # Persist the RAW assistant text BEFORE any early exit. The N1-N5 arms saved
-    # only grades and their verdict became unprovable; content, reasoning and
-    # the full raw response are all kept even when a later check refuses to
-    # score (truncated/empty/accounting-mismatch), so the postmortem never has
-    # to guess what the engine actually said. The reasoning file is written even
-    # when empty so 'absent' and 'empty' stay distinguishable.
-    with open(base + ".answer.txt", "w", encoding="utf-8") as f:
-        f.write(ans)
-    with open(base + ".reasoning.txt", "w", encoding="utf-8") as f:
-        f.write(reason)
-    with open(base + ".raw.json", "w", encoding="utf-8") as f:
-        json.dump(body, f, ensure_ascii=False)
-    if not ans.strip():
-        print(f"EMPTY_CONTENT: finish={choice.get('finish_reason')} "
-              f"reasoning_chars={len(reason)} elapsed={el:.0f}s -- raise --max-tokens", flush=True)
-        sys.exit(4)
+    # ---- multi-arm summary: spread matters as much as the mean on a shared lane
+    pps = [r["timing"]["pp_tps"] for r in records if r.get("timing")]
+    tgs = [r["timing"]["tg_tps"] for r in records if r.get("timing")]
+    pp_stats, tg_stats = numeric_summary(pps), numeric_summary(tgs)
+    print(f"\nARM SUMMARY ({args.test or os.path.basename(corpus_path)}, "
+          f"{args.repeats} arms, T={args.temperature}, thinking={args.thinking}):", flush=True)
+    for r in records:
+        g = r.get("grade")
+        if g:
+            print(f"  arm {r['arm']}: recall_content_only={g['recall_content_only']}/"
+                  f"{g['n_expected']} union_diag={g['recall_union']}/{g['n_expected']} "
+                  f"pp={g['timing']['pp_tps']} tg={g['timing']['tg_tps']} "
+                  f"verdict={g['verdict']}", flush=True)
+        else:
+            print(f"  arm {r['arm']}: FATAL {r.get('fatal')}", flush=True)
+    print(f"pp_tps across arms: {json.dumps(pp_stats)}", flush=True)
+    print(f"tg_tps across arms: {json.dumps(tg_stats)}", flush=True)
+    overall = "PASS" if first_nonzero == 0 else "FAIL"
+    print(f"OVERALL VERDICT {overall}", flush=True)
 
-    # A truncated generation is NOT a measurement. V1 (empty answer, whole budget spent thinking) and
-    # V2 (1239/2048 with failures confined to deciles 6-9 in document order) were both instrument
-    # failures at the legacy n*40 budget; scoring them would have looked like a model defect.
-    if choice.get("finish_reason") == "length":
-        print(f"INVALID_TRUNCATED: completion hit max_tokens={budget} "
-              f"(completion_tokens={body.get('usage', {}).get('completion_tokens')}, "
-              f"reasoning_chars={len(reason)}); raise --per-line-allow above "
-              f"{len(needles)}*100 -- refusing to score a truncated answer", flush=True)
-        sys.exit(5)
-
-    # Grader-blind-spot gate (2026-12-17): the tokenized assistant text must
-    # account for usage.completion_tokens. An older grader that read only
-    # 'content' reported 10,555 tokens on a request that consumed 98,223 -- the
-    # grade looked plausible while 88% of the generation was invisible to it.
-    # Divergence > 20% voids the measurement; loud, never silent.
-    try:
-        parsed_tokens = (count_tokens(args.base_url, args.model, ans, api_key=args.api_key,
-                                      timeout=min(args.timeout, 120.0)) if ans else 0)
-        parsed_tokens += (count_tokens(args.base_url, args.model, reason, api_key=args.api_key,
-                                       timeout=min(args.timeout, 120.0)) if reason else 0)
-        tok_method = "tokenize"
-    except Exception as e:
-        # /tokenize unavailable (some gateways drop it): coarse estimate, marked as such.
-        parsed_tokens = len(ans) // 4 + len(reason) // 4
-        tok_method = f"chars/4-fallback({type(e).__name__})"
-    acc = check_token_accounting(parsed_tokens, usage.get("completion_tokens"))
-    acc["method"] = tok_method
-    if not acc["ok"]:
-        print(f"TOKEN_ACCOUNTING_MISMATCH: tokenized assistant text = {acc['parsed_tokens']} "
-              f"tokens ({tok_method}) but usage.completion_tokens = {acc['completion_tokens']} "
-              f"-- divergence {acc['divergence']:.1%} > {acc['tolerance']:.0%}. The grader "
-              f"cannot account for what the engine says it generated (same blind spot as the "
-              f"10,555-vs-98,223 arm). Raw text was persisted to {base}.answer.txt / "
-              f".reasoning.txt / .raw.json BEFORE this failure; refusing to score.", flush=True)
-        sys.exit(6)
-
-    g = grade(ans, needles)
-    g.update({
-        "elapsed_s": round(el, 1),
-        "finish_reason": choice.get("finish_reason"),
-        "usage": usage,
-        "temperature": args.temperature,
-        "thinking": args.thinking,
-        "corpus_sha_local": os.path.basename(corpus_path),
-        "test": args.test,
-        "corpus": os.path.basename(corpus_path),
-        "corpus_sha256": corpus_sha,
-        "answer_sha256": sha256_text(ans),
-        "reasoning_sha256": sha256_text(reason),
-        "artifacts": {"content": base + ".answer.txt", "reasoning": base + ".reasoning.txt",
-                      "raw": base + ".raw.json", "grade": base + ".grade.json"},
-        "token_accounting": acc,
-        "haystack": receipt,
-        "out_tokens_approx": len(ans) // 4,
-    })
-    # miss-rate tables: token-length bins only make sense for the token-stratified
-    # codeword corpus (needles carry an engine `tokens` field); decile tables with
-    # denominators are reported for every registered run.
-    if any("tokens" in x for x in needles):
-        g["token_length_bins"] = token_length_bins(needles, g)
-    g["position_deciles"] = position_decile_table(needles, g)
-    with open(base + ".grade.json", "w", encoding="utf-8") as f:
-        json.dump(g, f, indent=2)
-
-    print(f"strict_recall={g['strict_recall']}/{g['n_expected']} parsed={g['n_parsed']} "
-          f"absent={len(g['absent'])} wrong_value={len(g['wrong_value'])} "
-          f"fabricated={len(g['fabricated'])} dups={g['duplicates']} "
-          f"finish={g['finish_reason']} elapsed={g['elapsed_s']}s "
-          f"prompt_tokens={usage.get('prompt_tokens')} completion_tokens={usage.get('completion_tokens')} "
-          f"token_accounting={acc['status']}", flush=True)
-    print(f"failures_by_class={g['failures_by_class']}", flush=True)
-    print(f"failures_by_decile={g['failures_by_decile']}", flush=True)
-    if "token_length_bins" in g:
-        print("token-length-bin miss table (engine tokens per needle):", flush=True)
-        for b in g["token_length_bins"]:
-            rate = "n/a " if b["miss_rate"] is None else f"{b['miss_rate']:.1%}"
-            print(f"  tokens {b['label']:>12}  expected={b['expected']:<5} "
-                  f"missed={b['missed']:<4} miss_rate={rate}", flush=True)
-    print("per-position decile table (miss rate with denominators):", flush=True)
-    for r in g["position_deciles"]:
-        rate = "n/a " if r["miss_rate"] is None else f"{r['miss_rate']:.1%}"
-        print(f"  decile {r['decile']} [{r['range']}] expected={r['expected']:<5} "
-              f"missed={r['missed']:<4} miss_rate={rate}", flush=True)
-    if g["absent"]:
-        print("absent sample:", g["absent"][:12], flush=True)
-    if g["wrong_value"]:
-        exp_map = {x["word"]: str(x["value"]) for x in needles}
-        print("wrong_value sample:",
-              [(w, f"expected={exp_map[w]}", f"got={g['parsed'].get(w)}") for w in g["wrong_value"][:6]],
-              flush=True)
-    if g["fabricated"]:
-        print("fabricated sample:", g["fabricated"][:12], flush=True)
-    print(f"VERDICT {g['verdict']}", flush=True)
+    summary = {"suite": "needles-v2",
+               "test": args.test or os.path.basename(corpus_path),
+               "ok": first_nonzero == 0,
+               "model": args.model, "base_url": args.base_url,
+               "temperature": args.temperature, "seed": args.seed,
+               "thinking": args.thinking,
+               "n_arms": args.repeats,
+               "arms": [arm_record_out(r) for r in records],
+               "pp_tps_stats": pp_stats,
+               "tg_tps_stats": tg_stats,
+               "recall_content_only": numeric_summary(
+                   [r["grade"]["strict_recall"] for r in records if r.get("grade")]),
+               "recall_union_diag": numeric_summary(
+                   [r["grade"]["recall_union"] for r in records if r.get("grade")]),
+               "grading_stream": "content-only",
+               "corpus": os.path.basename(corpus_path), "corpus_sha256": corpus_sha}
     if args.save_result:
-        summary = {"suite": "needles-v2",
-                   "test": args.test or os.path.basename(corpus_path),
-                   "ok": g["verdict"] == "PASS",
-                   "model": args.model, "base_url": args.base_url,
-                   "temperature": args.temperature, "seed": args.seed,
-                   "thinking": args.thinking,
-                   "grade": {k: v for k, v in g.items() if k != "parsed"}}
         with open(args.save_result, "w", encoding="utf-8") as f:
             json.dump(summary, f, indent=2)
         print("saved: " + args.save_result, flush=True)
-    sys.exit(0 if g["verdict"] == "PASS" else 1)
+    sys.exit(first_nonzero)
+
+
+def _finish_single(args, rec):
+    """Persist the single-arm summary in the pre-timing shape (plus the new
+    timing block) so run_all's results/<name>.json keeps working."""
+    if not args.save_result:
+        return
+    summary = {"suite": "needles-v2",
+               "test": args.test or os.path.basename(args.corpus_path),
+               "ok": bool(rec.get("grade")) and rec["grade"]["verdict"] == "PASS",
+               "model": args.model, "base_url": args.base_url,
+               "temperature": args.temperature, "seed": args.seed,
+               "thinking": args.thinking,
+               "grading_stream": "content-only",
+               "arm": arm_record_out(rec)}
+    with open(args.save_result, "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+    print("saved: " + args.save_result, flush=True)
 
 
 if __name__ == "__main__":
