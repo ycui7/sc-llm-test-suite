@@ -4,7 +4,9 @@
 Builds a ~32768-token prompt (body_chars calibrated against the engine's
 /v1/tokenize; the run ABORTS unless final prompt_tokens land within 32768
 +/-3%), sends the identical bytes 3 times at temperature=0 with thinking
-enabled and max_tokens >= 4096, and PASSES only if all three responses match
+enabled and max_tokens >= 32768 (probe-class hard floor, owner rule 2026-12-18:
+thinking models spend tiny budgets entirely on reasoning and return empty
+content), and PASSES only if all three responses match
 EXACTLY: sha256 of the full returned content and sha256 of the full
 reasoning_content, compared per repeat against the first. Token counts are
 recorded per repeat but carry zero decision weight — identical
@@ -27,7 +29,7 @@ import time
 
 from qc_common import (openai_base, http_json, build_chat_payload,        # noqa: E402
                        lane_running_requests, wait_lane_idle, numeric_summary,
-                       build_timing, timing_line)
+                       build_timing, timing_line, require_probe_budget)
 from qc_stream import stream_chat, StreamStall  # noqa: E402
 from qc_consistency import (TARGET_TOKENS, TOL_FRAC, MIN_REPEATS, MIN_MAX_TOKENS,
                             calibrate_body_chars, build_consistency_prompt,
@@ -46,8 +48,9 @@ def main():
                     help="calibration band as a fraction (default 0.03 = +/-3%%)")
     ap.add_argument("--repeats", type=int, default=3,
                     help="number of identical sends (spec bar: 3)")
-    ap.add_argument("--max-tokens", type=int, default=8192,
-                    help="output budget incl. reasoning; hard floor 4096 (spec)")
+    ap.add_argument("--max-tokens", type=int, default=32768,
+                    help="output budget incl. reasoning; hard floor 32768 "
+                         "(probe-class owner rule, enforced in code)")
     ap.add_argument("--seed", type=int, default=42,
                     help="exact per-request seed (default 42). A determinism claim "
                          "requires it; see NOTES.md.")
@@ -78,10 +81,7 @@ def main():
                          "carry lane_running=unknown and are not provable idle)")
     args = ap.parse_args()
 
-    if args.max_tokens < MIN_MAX_TOKENS:
-        raise SystemExit(f"FATAL: --max-tokens {args.max_tokens} < {MIN_MAX_TOKENS}: "
-                         f"thinking models return empty content at small budgets "
-                         f"(standing suite rule)")
+    require_probe_budget(args.max_tokens, "test_consistency (probe-class)")
     if args.repeats < MIN_REPEATS:
         raise SystemExit(f"FATAL: --repeats {args.repeats} < {MIN_REPEATS}: the bar is "
                          f"three identical sends")

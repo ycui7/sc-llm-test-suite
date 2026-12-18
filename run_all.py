@@ -79,14 +79,20 @@ V2_NEEDLE_STEPS = [
      ["--test", "common-word-needle-retrieval", "--out-prefix",
       "{out_dir}/needles-v2-common", "--ctx", "{ctx}", "--temperature", "1.0",
       "--repeats", "3", "--timeout", "7200"]),
+    # --per-line-allow 128 (2026-12-18): the verified-good config for this
+    # corpus is prompt_tokens=264,687 with a completion budget ~258,607 at
+    # ctx 524,288. The default allow (40 -> budget 81,920) let thinking
+    # consume the whole answer in all 3 arms (finish=length, zero content).
+    # 2048 needles x 128 saturates the ctx room so the arm gets the
+    # known-good budget; test_needles_v2's preflight refuses anything smaller.
     ("needles-v2-codeword", "test_needles_v2.py",
      ["--test", "codeword-needle-retrieval", "--out-prefix",
       "{out_dir}/needles-v2-codeword", "--ctx", "{ctx}", "--temperature", "1.0",
-      "--repeats", "3", "--timeout", "7200"]),
+      "--per-line-allow", "128", "--repeats", "3", "--timeout", "7200"]),
 ]
 CONSISTENCY_STEPS = [
     ("consistency", "test_consistency.py",
-     ["--out-prefix", "{out_dir}/consistency", "--max-tokens", "4096",
+     ["--out-prefix", "{out_dir}/consistency", "--max-tokens", "32768",
       "--repeats", "3", "--timeout", "1800"]),
 ]
 INFORMATIONAL = {"table-alignment"}  # counted as INFO, never gates the verdict

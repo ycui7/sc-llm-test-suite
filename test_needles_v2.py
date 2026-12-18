@@ -71,7 +71,9 @@ CORPORA_DIR = os.path.join(HERE, "corpora")
 # named test persists raw content AND reasoning_content next to the grade.
 # Exit codes: 0 PASS, 1 FAIL, 3 REQUEST_FAILED, 4 EMPTY_CONTENT,
 #             5 INVALID_TRUNCATED, 6 TOKEN_ACCOUNTING_MISMATCH,
-#             7 LANE_BUSY_TIMEOUT, 8 STREAM_STALL, 9 GRADER_STREAM_MISMATCH.
+#             7 LANE_BUSY_TIMEOUT, 8 STREAM_STALL, 9 GRADER_STREAM_MISMATCH,
+#             10 PRECHECK (instrument guard refused to run: calibration drift,
+#                ctx fit, or thinking-budget floor -- fired BEFORE any send).
 # ---------------------------------------------------------------------------
 NAMED_TESTS = {
     "common-word-needle-retrieval": {
@@ -88,6 +90,94 @@ NAMED_TESTS = {
 }
 
 TOKEN_ACCOUNTING_TOL = 0.20   # |parsed - usage.completion_tokens| / completion
+
+# ---------------------------------------------------------------------------
+# PRE-FLIGHT INSTRUMENT GUARDS (owner rules, encoded 2026-12-18)
+# The live codeword battery produced three empty-content arms because the
+# prompt was built at 369,385 tokens (the verified arms for this corpus build
+# prompt_tokens=264,687) with only 81,920 tokens of answer budget left at a
+# served context of 524,288 -- thinking consumed the WHOLE budget in every
+# arm (reasoning 192k-228k chars, finish=length, zero content). That is an
+# INSTRUMENT failure: the run must abort with a named verdict BEFORE any send,
+# never quietly measure a different prompt than every prior arm and then
+# self-answer FAIL three times.
+#   * PROBE_MIN_ANSWER_TOKENS: generic floor -- with thinking on, an arm needs
+#     at least this much completion room or its answer does not exist.
+#   * CALIBRATION_PINS: per named test, the prompt_tokens the verified arms
+#     reproduce and the completion budget they used. Drift beyond tol_frac (or
+#     a budget meaningfully below the known-good one) aborts with a named
+#     PRECHECK_* verdict; --allow-calibration-drift is the explicit diagnostic
+#     escape (never for qualification) and does NOT bypass the generic floors.
+PROBE_MIN_ANSWER_TOKENS = 32_768
+CALIBRATION_PINS = {
+    "codeword-needle-retrieval": {
+        "prompt_tokens": 264_687,        # reproduced by every verified arm
+        "tol_frac": 0.01,                # >1% drift => abort, do not measure
+        "min_completion_budget": 258_607,  # known-good budget at prompt 264,687
+    },
+}
+
+
+def preflight_guard(test_name, prompt_tokens, budget, ctx, out_margin=1024,
+                    min_answer_tokens=PROBE_MIN_ANSWER_TOKENS,
+                    pins=CALIBRATION_PINS, enforce_calibration=True):
+    """Decide BEFORE any send whether this arm can measure anything.
+
+    Pure function (fixture-testable). Returns
+    {ok, verdict, reason, prompt_tokens, budget, ctx, ...}. Named verdicts:
+      PRECHECK_CALIBRATION_DRIFT -- pinned named test measured a prompt >1%
+        off the prompt_tokens every verified arm reproduced.
+      PRECHECK_BUDGET_FLOOR      -- completion budget cannot hold a thinking
+        answer (pinned known-good budget, or the generic 32768 floor).
+      PRECHECK_CTX_FIT           -- prompt + budget exceeds the served context.
+    Generic floors fire for EVERY run (ad-hoc corpora included); the pinned
+    checks fire only for registered named tests and are skippable solely via
+    enforce_calibration=False (the --allow-calibration-drift diagnostic).
+    """
+    checks = {"test": test_name, "prompt_tokens": prompt_tokens, "budget": budget,
+              "ctx": ctx, "out_margin": out_margin, "pin": None}
+    pin = pins.get(test_name) if test_name else None
+    if pin and enforce_calibration:
+        target = pin["prompt_tokens"]
+        drift = abs(prompt_tokens - target) / target
+        checks["pin"] = {"prompt_tokens_target": target, "tol_frac": pin["tol_frac"],
+                         "min_completion_budget": pin["min_completion_budget"],
+                         "drift_frac": round(drift, 6)}
+        if drift > pin["tol_frac"]:
+            return dict(checks, ok=False, verdict="PRECHECK_CALIBRATION_DRIFT",
+                        reason=(f"prompt_tokens={prompt_tokens} is {drift:.1%} from the "
+                                f"pinned {target} (tolerance {pin['tol_frac']:.0%}). The "
+                                f"verified arms for this corpus reproduce prompt_tokens="
+                                f"{target}; measuring a prompt more than {pin['tol_frac']:.0%} "
+                                f"away means measuring a DIFFERENT prompt than every prior "
+                                f"arm -- not comparable. Fix --body-chars / corpus "
+                                f"provenance and re-run, or pass --allow-calibration-drift "
+                                f"for an explicitly diagnostic run (never for "
+                                f"qualification)."))
+        min_ok_budget = pin["min_completion_budget"] * (1.0 - pin["tol_frac"])
+        if budget < min_ok_budget:
+            return dict(checks, ok=False, verdict="PRECHECK_BUDGET_FLOOR",
+                        reason=(f"completion budget {budget} < the pinned known-good "
+                                f"{pin['min_completion_budget']} (within {pin['tol_frac']:.0%}: "
+                                f"{min_ok_budget:.0f}) for prompt {target}. A thinking model "
+                                f"spends the whole answer budget on reasoning and returns "
+                                f"empty content (observed live 2026-12-17: reasoning "
+                                f"192k-228k chars, finish=length, zero content in all 3 "
+                                f"arms). Raise --per-line-allow so the arm gets the "
+                                f"known-good room."))
+    # generic floors: always enforced, no flag bypasses them
+    if prompt_tokens + budget > ctx:
+        return dict(checks, ok=False, verdict="PRECHECK_CTX_FIT",
+                    reason=(f"prompt_tokens={prompt_tokens} + completion budget {budget} "
+                            f"= {prompt_tokens + budget} exceeds the served context {ctx}; "
+                            f"never answer from a truncated prompt. Lower --body-chars."))
+    if budget < min_answer_tokens:
+        return dict(checks, ok=False, verdict="PRECHECK_BUDGET_FLOOR",
+                    reason=(f"completion budget {budget} < {min_answer_tokens}: with thinking "
+                            f"on, an arm has no room to finish a reasoning pass AND emit "
+                            f"content (standing owner rule: >= {min_answer_tokens} tokens). "
+                            f"Raise --per-line-allow or lower --body-chars."))
+    return dict(checks, ok=True, verdict="PRECHECK_OK", reason="all pre-flight gates passed")
 
 
 def corpus_sha256(path):
@@ -654,6 +744,12 @@ def main():
     ap.add_argument("--ctx", type=int, default=1_048_576, help="served context window")
     ap.add_argument("--per-line-allow", type=int, default=40,
                     help="tokens reserved per needle line (test_needles.PER_LINE_ALLOW)")
+    ap.add_argument("--allow-calibration-drift", action="store_true",
+                    help="DIAGNOSTIC ONLY: skip the pinned calibration checks "
+                         "(prompt_tokens must reproduce the verified arms' value within "
+                         "1%%, and the budget the known-good completion room). The generic "
+                         "floors (ctx fit, >=32768 thinking-answer budget) stay enforced "
+                         "either way. Never use for qualification.")
     ap.add_argument("--out-margin", type=int, default=1024, help="safety margin under ctx")
     ap.add_argument("--dry-run", action="store_true",
                     help="build + tokenize only; report prompt size, no generation")
@@ -731,14 +827,27 @@ def main():
         budget = min(args.max_tokens, budget)
     print(f"prompt_tokens={est} (legacy arm measured 491,946) completion_budget={budget} "
           f"ctx={args.ctx} room={room}", flush=True)
-    if est + budget > args.ctx:
-        # Hard rule: never answer from a truncated prompt. Fail loudly instead.
-        raise SystemExit(f"FATAL: prompt {est} + budget {budget} exceeds ctx {args.ctx}; "
-                         f"lower --body-chars")
-    if budget < 32768:
-        # Standing rule: budgets below 32768 return empty content while thinking is on.
-        raise SystemExit(f"FATAL: completion budget {budget} < 32768; thinking models return empty "
-                         f"content at small budgets -- raise --per-line-allow or lower --body-chars")
+    # ---- PRE-FLIGHT GUARD (owner rule 2026-12-18): named verdict, aborts with
+    # exit 10 BEFORE any send when the arm cannot measure anything -- pinned
+    # calibration drift, ctx fit, or the thinking-answer budget floor. The
+    # 2026-12-17 live battery should have died HERE instead of producing three
+    # empty-content arms off a 369,385-token prompt with an 81,920 budget.
+    guard = preflight_guard(args.test, est, budget, args.ctx,
+                            out_margin=args.out_margin,
+                            enforce_calibration=not args.allow_calibration_drift)
+    if args.allow_calibration_drift and args.test in CALIBRATION_PINS:
+        strict = preflight_guard(args.test, est, budget, args.ctx,
+                                 out_margin=args.out_margin)
+        if not strict["ok"]:
+            print(f"WARN: --allow-calibration-drift is ACTIVE: the pinned check "
+                  f"'{strict['verdict']}' was SKIPPED for diagnostics only. These arms are "
+                  f"NOT qualification-comparable. (would have refused: {strict['reason']})",
+                  flush=True)
+    print(f"PRECHECK: {guard['verdict']} | {guard['reason']}", flush=True)
+    if not guard["ok"]:
+        print(f"PRECHECK REFUSED: no timed request was sent (this is an instrument "
+              f"verdict, not an engine result)", flush=True)
+        sys.exit(10)
     if args.dry_run:
         print(f"DRY_RUN ok: body_chars={args.body_chars} -> prompt_tokens={est}", flush=True)
         sys.exit(0)
@@ -752,6 +861,7 @@ def main():
     args.corpus_path = corpus_path
     args.corpus_sha = corpus_sha
     args.haystack_receipt = receipt
+    args.precheck = guard
 
     records = []
     first_nonzero = 0
@@ -805,6 +915,7 @@ def main():
                "recall_union_diag": numeric_summary(
                    [r["grade"]["recall_union"] for r in records if r.get("grade")]),
                "grading_stream": "content-only",
+               "precheck": getattr(args, "precheck", None),
                "corpus": os.path.basename(corpus_path), "corpus_sha256": corpus_sha}
     if args.save_result:
         with open(args.save_result, "w", encoding="utf-8") as f:
@@ -825,6 +936,7 @@ def _finish_single(args, rec):
                "temperature": args.temperature, "seed": args.seed,
                "thinking": args.thinking,
                "grading_stream": "content-only",
+               "precheck": getattr(args, "precheck", None),
                "arm": arm_record_out(rec)}
     with open(args.save_result, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)

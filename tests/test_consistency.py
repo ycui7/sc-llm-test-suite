@@ -135,7 +135,7 @@ class TestScriptAgainstFakeEndpoint(unittest.TestCase):
         cmd = [sys.executable, str(ROOT / "test_consistency.py"),
                "--base-url", self.ep.base_url, "--model", "fake-model",
                "--out-prefix", str(Path(self.tmp.name) / "cons"),
-               "--target-tokens", "2048", "--max-tokens", "4096",
+               "--target-tokens", "2048", "--max-tokens", "32768",
                "--save-result", str(Path(self.tmp.name) / "result.json")] + list(extra)
         env = dict(os.environ)
         env.pop("QC_API_KEY", None)
@@ -165,7 +165,7 @@ class TestScriptAgainstFakeEndpoint(unittest.TestCase):
             self.ep.close()
 
     def test_operating_condition_on_the_wire(self):
-        """temperature=0.0 (kept, not dropped), seed forwarded, max_tokens>=4096,
+        """temperature=0.0 (kept, not dropped), seed forwarded, max_tokens>=32768,
         thinking ON (no thinking-off key), 3 identical request bodies."""
         self.ep = FakeEndpoint(responder=varying_reply(lambda i: ("ok\n", "r", None)))
         try:
@@ -176,7 +176,7 @@ class TestScriptAgainstFakeEndpoint(unittest.TestCase):
             for b in bodies:
                 self.assertIn("temperature", b)
                 self.assertEqual(b["temperature"], 0.0)
-                self.assertGreaterEqual(b["max_tokens"], 4096)
+                self.assertGreaterEqual(b["max_tokens"], 32768)
                 self.assertNotIn("thinking", b)                # thinking ON == key absent
                 self.assertEqual(b.get("chat_template_kwargs", {}).get("enable_thinking", True), True)
                 self.assertIsNotNone(b.get("seed"))            # exact per-request seed sent
@@ -216,6 +216,22 @@ class TestScriptAgainstFakeEndpoint(unittest.TestCase):
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
             result = json.loads((Path(self.tmp.name) / "result.json").read_text())
             self.assertLessEqual(abs(result["prompt_tokens"] - 32768) / 32768, 0.03)
+        finally:
+            self.ep.close()
+
+    def test_probe_budget_floor_refuses_small_max_tokens_before_any_send(self):
+        """Owner rule (2026-12-18), encoded in code: probe-class requests ALWAYS
+        use max_tokens >= 32768 — tiny budgets return empty content on this
+        thinking model. The refusal must fire BEFORE any request is sent, with
+        the rule named in the output."""
+        self.ep = FakeEndpoint(responder=varying_reply(lambda i: ("ok\n", "r", None)))
+        try:
+            rc = self._run(["--max-tokens", "4096"])
+            self.assertNotEqual(rc.returncode, 0)
+            out = rc.stdout + rc.stderr
+            self.assertIn("32768", out)
+            self.assertIn("owner rule", out)
+            self.assertEqual(self.ep.chat_bodies(), [])   # never sent anything
         finally:
             self.ep.close()
 

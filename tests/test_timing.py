@@ -285,7 +285,7 @@ class TestConsistencyTiming(unittest.TestCase):
         cmd = [sys.executable, str(ROOT / "test_consistency.py"),
                "--base-url", ep.base_url, "--model", "fake-model",
                "--out-prefix", str(Path(self.tmp.name) / "cons"),
-               "--target-tokens", "2048", "--max-tokens", "4096",
+               "--target-tokens", "2048", "--max-tokens", "32768",
                "--save-result", str(Path(self.tmp.name) / "result.json")] + list(extra)
         return subprocess.run(cmd, capture_output=True, text=True, timeout=180,
                               cwd=str(ROOT), env=_env())
@@ -432,6 +432,146 @@ class TestTemperatureProbe(unittest.TestCase):
             result = json.loads((Path(self.tmp.name) / "probe.json").read_text())
             self.assertEqual(result["verdict"], "TEMPERATURE_HONORED")
             self.assertEqual(result["cross_temperature_collisions"], [])
+        finally:
+            ep.close()
+
+    # ---- bug 1 regression: validity must rest on a USABLE STREAM (content OR
+    # reasoning), not on non-empty content. The live lane produced six
+    # reasoning-only shots (0 content chars, finish=length) that carry a fully
+    # discriminating signal; the old gate voided the whole verdict.
+
+    def test_verdict_validity_is_stream_not_content(self):
+        v = test_temperature_probe.temperature_verdict
+        def rshot(t, i, rsha):
+            return {"temperature": t, "repeat": i,
+                    "content_sha256": "e3b0c442",   # sha256("") prefix — zero content
+                    "reasoning_sha256": rsha,
+                    "has_content": False, "has_reasoning": True,
+                    "valid": False}                 # STALE legacy flag: gate must ignore it
+        # reasoning-only, all distinct, no cross-temp collision => HONORED
+        distinct = [rshot(0.01, i, f"a{i}") for i in range(2)] + \
+                   [rshot(1.0, i, f"b{i}") for i in range(2)]
+        d = v(distinct)
+        self.assertEqual(d["verdict"], "TEMPERATURE_HONORED")
+        self.assertEqual(d["n_valid_shots"], 4)
+        self.assertEqual(d["n_content_empty_shots"], 4)
+        self.assertIn("gate=ZERO_COLLISIONS", d["reason"])
+        # reasoning-only, SAME pair across temperatures => IGNORED
+        same = [rshot(0.01, i, "x") for i in range(2)] + \
+               [rshot(1.0, i, "x") for i in range(2)]
+        d2 = v(same)
+        self.assertEqual(d2["verdict"], "TEMPERATURE_IGNORED")
+        self.assertGreaterEqual(len(d2["cross_temperature_collisions"]), 1)
+        self.assertIn("gate=COLLISION", d2["reason"])
+        # EVERY shot zero on both streams => the LOUD instrument failure
+        def zshot(t, i):
+            return {"temperature": t, "repeat": i,
+                    "content_sha256": "e3b0c442", "reasoning_sha256": "e3b0c442",
+                    "has_content": False, "has_reasoning": False, "valid": False}
+        d3 = v([zshot(0.01, 0), zshot(0.01, 1), zshot(1.0, 0), zshot(1.0, 1)])
+        self.assertEqual(d3["verdict"], "INVALID_NO_STREAM")
+        self.assertIn("gate=NO_STREAM", d3["reason"])
+        self.assertEqual(d3["n_no_stream_shots"], 4)
+        # one temperature streaming, the other all-zero => VALIDITY gate, with
+        # the per-temperature no-stream counts visible in the reason
+        mixed = [rshot(1.0, i, f"b{i}") for i in range(2)] + [zshot(0.01, 0)]
+        d4 = v(mixed)
+        self.assertEqual(d4["verdict"], "INVALID_NOT_ENOUGH_TEMPS")
+        self.assertIn("gate=VALIDITY", d4["reason"])
+        self.assertIn("'0.01': 1", d4["reason"])   # no-stream count for the dead temperature
+        # per-pair view exists and names both temperatures
+        pv = v(distinct)["pair_verdicts"]
+        self.assertEqual(pv, [{"temps": [0.01, 1.0], "collisions": 0,
+                               "distinct_pairs": {"0.01": 2, "1.0": 2},
+                               "verdict": "TEMPERATURE_HONORED"}])
+
+    def test_reasoning_only_streams_are_valid_end_to_end(self):
+        """The live 2026-12-18 shape: finish=length, zero content, distinct
+        reasoning per shot. Must now yield TEMPERATURE_HONORED, not
+        INVALID_NOT_ENOUGH_TEMPS (the old instrument bug)."""
+        def responder(body, i):
+            t = body.get("temperature")
+            return {"choices": [{"message": {"content": "",
+                                             "reasoning_content": f"think t={t} n={i} " + "x" * 200},
+                                 "finish_reason": "length"}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 4096}}
+        ep = FakeEndpoint(responder=responder)
+        try:
+            rc = self._run(ep)
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            result = json.loads((Path(self.tmp.name) / "probe.json").read_text())
+            self.assertEqual(result["verdict"], "TEMPERATURE_HONORED")
+            self.assertEqual(result["n_valid_shots"], 4)
+            self.assertEqual(result["n_content_empty_shots"], 4)
+            self.assertEqual(result["n_no_stream_shots"], 0)
+            self.assertIn("VERDICT TEMPERATURE_HONORED", rc.stdout)
+            self.assertNotIn("VERDICT INVALID", rc.stdout)
+            self.assertIn("reasoning-only", rc.stdout)
+            # raw reasoning persisted per shot even though content is empty
+            for t in ("0p01", "1p0"):
+                for i in range(2):
+                    p = Path(self.tmp.name) / f"probe.T{t}.r{i}.reasoning.txt"
+                    self.assertTrue(p.exists() and p.read_text().strip())
+        finally:
+            ep.close()
+
+    def test_zero_stream_everywhere_is_loud_invalid(self):
+        """No bytes on EITHER stream in every shot is an instrument failure and
+        must be reported as its own (louder) verdict, never as HONORED/IGNORED."""
+        def responder(body, i):
+            return {"choices": [{"message": {"content": "", "reasoning_content": ""},
+                                 "finish_reason": "length"}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 4096}}
+        ep = FakeEndpoint(responder=responder)
+        try:
+            rc = self._run(ep)
+            self.assertEqual(rc.returncode, 2, rc.stdout + rc.stderr)
+            result = json.loads((Path(self.tmp.name) / "probe.json").read_text())
+            self.assertEqual(result["verdict"], "INVALID_NO_STREAM")
+            self.assertIn("INSTRUMENT FAILURE", rc.stdout)
+            self.assertIn("gate=NO_STREAM", result["reason"])
+            self.assertIn("NO-STREAM", rc.stdout)
+        finally:
+            ep.close()
+
+    # ---- bug 2 regression: probe-class requests carry the 32768 hard floor
+    # (owner rule), and the seed can be pinned across every send.
+
+    def test_probe_budget_floor_refuses_before_any_send(self):
+        ep = FakeEndpoint(responder=varying_reply(lambda i: ("ok\n", "r", None)))
+        try:
+            rc = self._run(ep, ["--max-tokens", "8192"])   # the live-run budget that voided the probe
+            self.assertEqual(rc.returncode, 1)              # SystemExit message
+            out = rc.stdout + rc.stderr
+            self.assertIn("32768", out)
+            self.assertIn("owner rule", out)
+            self.assertEqual(ep.chat_bodies(), [])          # lane never touched
+        finally:
+            ep.close()
+
+    def test_seed_field_omitted_by_default_and_pinned_when_given(self):
+        """Set A sends NO seed; set B (--seed N) holds ONE fixed seed constant on
+        every send (the hardware-RNG determinism arm). Both shapes must be
+        expressible from the CLI — this fixture pins the wiring."""
+        ep = FakeEndpoint(responder=varying_reply(
+            lambda i: (f"a{i}\n", f"r{i}", None)))
+        try:
+            rc = self._run(ep)
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            for b in ep.chat_bodies():
+                self.assertNotIn("seed", b)
+            ep2 = FakeEndpoint(responder=varying_reply(
+                lambda i: (f"a{i}\n", f"r{i}", None)))
+            try:
+                rc = self._run(ep2, ["--seed", "3886294750"])
+                self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+                seeds = [b.get("seed") for b in ep2.chat_bodies()]
+                self.assertEqual(seeds, [3886294750] * len(seeds))
+                self.assertEqual(len(seeds), 4)
+                result = json.loads((Path(self.tmp.name) / "probe.json").read_text())
+                self.assertIn("3886294750", result["seed_field"])
+            finally:
+                ep2.close()
         finally:
             ep.close()
 

@@ -220,3 +220,44 @@ be quoted without proving the artifact exists.
     then the two needle sets x3 arms T=1.0 thinking-on; per-arm idle proof
     before/after; results under results/live-* (gitignored). Findings are
     reported to the owner, not asserted here.
+
+# Action log — temperature-probe validity gate + budget-floor preflight (2026-12-18)
+
+Two instrument bugs, both proven against tests/fake_endpoint.py first, then
+the corrected probe leg run against the live lane.
+
+1. VALIDITY GATE (test_temperature_probe.py): the old gate required non-empty
+   content. A thinking model with a modest budget legitimately spends ALL of it
+   on reasoning (live 2026-12-17: six shots, finish=length, 0 content chars,
+   ~28k reasoning chars each, all distinct) — the six shots were marked
+   invalid and the probe printed INVALID_NOT_ENOUGH_TEMPS despite the data
+   plainly supporting a verdict. Validity now rests on a USABLE GENERATED
+   STREAM: content OR reasoning_content non-empty; the discrimination signal
+   stays the (content_sha256, reasoning_sha256) pair. Zero bytes on BOTH
+   streams everywhere is its own louder verdict, INVALID_NO_STREAM. Every
+   verdict reason names the gate that fired (gate=NO_STREAM / gate=VALIDITY /
+   gate=COLLISION / gate=ZERO_COLLISIONS), and the result now carries a
+   per-temperature-PAIR verdict breakdown plus distinct-stream counts.
+2. BUDGET FLOORS (standing owner rules, now enforced in code):
+   * qc_common.PROBE_MIN_MAX_TOKENS=32768 + require_probe_budget(): probe-class
+     requests (temperature probe, consistency probe) refuse to send anything
+     below 32768 output tokens. qc_consistency.MIN_MAX_TOKENS aliases it
+     (single source of truth); defaults and run_all's consistency step moved
+     4096/8192 -> 32768.
+   * test_needles_v2.preflight_guard(): named-instrument verdicts BEFORE any
+     send — PRECHECK_CALIBRATION_DRIFT (codeword pinned at
+     prompt_tokens=264,687, >1% off => abort: measuring a different prompt
+     than every prior arm is not comparable), PRECHECK_BUDGET_FLOOR (pinned
+     known-good completion budget ~258,607; generic floor 32768 for every run
+     incl. ad-hoc corpora), PRECHECK_CTX_FIT (prompt+budget vs served ctx).
+     Exit 10. --allow-calibration-drift is the explicit diagnostic escape and
+     never bypasses the generic floors. run_all's codeword step now passes
+     --per-line-allow 128 so the arm gets the known-good room (2048x40 gave
+     81,920 and thinking ate it all).
+3. Fixtures: +16 (now 88/88). Fake-endpoint proofs: reasoning-only shots =>
+   HONORED end-to-end; zero-stream everywhere => INVALID_NO_STREAM + exit 2 +
+   loud banner; gate-name in every printed reason; --max-tokens 8192 refused
+   for BOTH probes with zero wire traffic; codeword drifted prompt => exit 10
+   with PRECHECK_CALIBRATION_DRIFT and ZERO chat requests; drift-ack proceeds
+   with a loud NOT-qualification-comparable WARN; common-word stays unpinned;
+   --seed pinned-across-sends and omitted-by-default both proven on the wire.

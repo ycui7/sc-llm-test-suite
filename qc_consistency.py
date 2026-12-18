@@ -12,10 +12,16 @@ Domain glossary:
 import hashlib
 import random
 
+from qc_common import PROBE_MIN_MAX_TOKENS  # noqa: E402  (same repo, stdlib-only)
+
 TARGET_TOKENS = 32_768
 TOL_FRAC = 0.03            # the band is the requirement: 32768 +/-3%
 MIN_REPEATS = 3
-MIN_MAX_TOKENS = 4096      # thinking models empty `content` below this
+# Standing owner rule (2026-12-18): model-verification probes ALWAYS use
+# max_tokens >= 32768. The consistency probe is probe-class: it is the T=0
+# determinism gate, and an arm whose budget was eaten by thinking grades
+# nothing. qc_common.PROBE_MIN_MAX_TOKENS is the single source of truth.
+MIN_MAX_TOKENS = PROBE_MIN_MAX_TOKENS
 MAX_BODY_CHARS_CAP = 40_000_000   # runaway guard for the proportional loop
 
 # plain lowercase words; nothing that could be read as instruction or secret

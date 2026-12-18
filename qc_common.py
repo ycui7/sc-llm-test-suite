@@ -23,6 +23,29 @@ DEFAULT_BASE_URL = os.environ.get("QC_BASE_URL", "")
 DEFAULT_API_KEY = os.environ.get("QC_API_KEY", os.environ.get("OPENAI_API_KEY"))
 DEFAULT_MAX_TOKENS = int(os.environ.get("QC_MAX_TOKENS", "32768"))
 
+# ---- probe-class budget floor (standing OWNER rule, encoded 2026-12-18) ----
+# Model-verification probes ALWAYS request max_tokens >= 32768. A thinking
+# model spends a small budget entirely on reasoning and returns empty
+# content, which silently voids whatever the probe set out to measure
+# (observed live 2026-12-17/18: six temperature-probe shots at max_tokens=8192
+# came back finish=length with 0 content chars and ~28k reasoning chars each).
+# This is a hard floor enforced in code, not a suggestion: scripts call
+# require_probe_budget() before sending anything.
+PROBE_MIN_MAX_TOKENS = 32_768
+
+
+def require_probe_budget(max_tokens, what):
+    """Hard gate for probe-class requests (temperature probe, consistency
+    probe). Raises SystemExit naming the owner rule; returns max_tokens so
+    call sites can use it inline."""
+    if max_tokens < PROBE_MIN_MAX_TOKENS:
+        raise SystemExit(
+            f"FATAL: {what}: max_tokens={max_tokens} < {PROBE_MIN_MAX_TOKENS}. Standing "
+            f"owner rule: model-verification probes ALWAYS use "
+            f"max_tokens={PROBE_MIN_MAX_TOKENS} -- tiny budgets return empty content on "
+            f"this thinking model. Refusing to send.")
+    return max_tokens
+
 
 def make_arg_parser(desc):
     p = argparse.ArgumentParser(description=desc)
