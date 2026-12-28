@@ -6,10 +6,12 @@ Stdlib-only Python port of the original corpus generator.  Subcommands:
   python3 corpus-gen/corpus_gen.py --books FILE ... --n N --seed S --out FILE
   python3 corpus-gen/corpus_gen.py prove --corpus FILE [--document FILE]
 
-Every needle key is TWO COMMON English words plus a unique KEY token:
-`<common_a>-<common_b>-<key>`.  Commonness is measured over the same
-Gutenberg-stripped prose the harness puts in the haystack.  Placement is a
-seeded permutation, so document position is decorrelated from index and group.
+Every needle key is TWO COMMON English words plus the ANSWER VALUE as the key
+suffix: `<common_a>-<common_b>-<value>` (e.g. `harbour-stone-35086`).
+Commonness is measured over the same Gutenberg-stripped prose the harness puts
+in the haystack.  Duplicate word pairs are filtered out, never hidden behind a
+random suffix.  Placement is a seeded permutation, so document position is
+decorrelated from index and group.
 """
 import argparse
 import json
@@ -19,10 +21,6 @@ import sys
 from collections import namedtuple
 
 MASK64 = (1 << 64) - 1
-
-KEY_LETTERS = "abcdefghijklmnopqrstuvwxyz"
-KEY_ALPHABET = KEY_LETTERS + "0123456789"
-KEY_LEN = 6
 
 PARA_MIN = 200
 
@@ -51,18 +49,6 @@ class Rng:
 
     def unit(self):
         return (self.next_u64() >> 11) / float(1 << 53)
-
-
-def key_code(rng):
-    """One short non-word key code (first char letter, at least one digit) --
-    the unique KEY appended to every needle key, e.g. `k7f2m9`."""
-    while True:
-        chars = [KEY_LETTERS[rng.below(len(KEY_LETTERS))]]
-        for _ in range(KEY_LEN - 1):
-            chars.append(KEY_ALPHABET[rng.below(len(KEY_ALPHABET))])
-        s = "".join(chars)
-        if any("0" <= c <= "9" for c in s):
-            return s
 
 
 def lev(a, b):
@@ -220,15 +206,6 @@ class GroupSize(CorpusGenError):
     pass
 
 
-def _mint_key(rng, cfg, used_keys):
-    for _ in range(64):
-        k = key_code(rng)
-        if k not in used_keys:
-            used_keys.add(k)
-            return k
-    return None
-
-
 def _conflicts(used, w):
     """True if w is contained in, or contains, any already-accepted needle."""
     return any(w in x or x in w for x in used)
@@ -261,9 +238,8 @@ def generate(cfg, lex):
     rng = Rng(cfg.seed)
     out = []
     used = set()        # full needle keys
-    used_keys = set()   # third-part key tokens (globally unique)
     used_pairs = set()  # two-common-word prefixes (unique pairs)
-    values = set()
+    values = set()      # unique answer values (the -<value> key suffix)
     isolated = []
 
     # ---- declared interference: siblings share the first common word (stem).
@@ -287,21 +263,16 @@ def generate(cfg, lex):
             pair = f"{stem.word}-{other.word}"
             if pair in used_pairs:
                 continue
-            key = _mint_key(rng, cfg, used_keys)
-            if key is None:
-                continue
-            cand = f"{pair}-{key}"
-            if cand in used or _conflicts(used, cand):
-                used_keys.remove(key)
+            value = _unique_value(rng, values)
+            cand = f"{pair}-{value}"
+            if cand in used:
                 continue
             picks.add(other.word)
             used_pairs.add(pair)
-            sib.append((other, key))
+            sib.append((other, value, cand))
         if len(sib) < cfg.group_size:
             continue
-        for other, key in sib:
-            cand = f"{stem.word}-{other.word}-{key}"
-            value = _unique_value(rng, values)
+        for other, value, cand in sib:
             seq = len(out)
             used.add(cand)
             out.append(Needle(word=cand, value=value, pos=0.0, rank=0,
@@ -326,17 +297,12 @@ def generate(cfg, lex):
         pair = f"{a.word}-{b.word}"
         if pair in used_pairs:
             continue
-        key = _mint_key(rng, cfg, used_keys)
-        if key is None:
-            continue
-        cand = f"{pair}-{key}"
+        value = _unique_value(rng, values)
+        cand = f"{pair}-{value}"
         if cand in used or _conflicts(used, cand):
-            used_keys.remove(key)
             continue
         if cfg.min_dist > 0 and any(lev(x, cand) < cfg.min_dist for x in isolated):
-            used_keys.remove(key)
             continue
-        value = _unique_value(rng, values)
         seq = len(out)
         used.add(cand)
         used_pairs.add(pair)
@@ -430,17 +396,14 @@ def _fmt_pairs(items):
 
 
 def word_shape_ok(w):
-    if not w:
+    """<common_a>-<common_b>-<value>: two lowercase alphabetic words and a 5-digit value."""
+    parts = w.split("-")
+    if len(parts) != 3:
         return False
-    for part in w.split("-"):
-        if not part:
+    for part in parts[:2]:
+        if not part or not all("a" <= c <= "z" for c in part):
             return False
-        if not ("a" <= part[0] <= "z"):
-            return False
-        for c in part[1:]:
-            if not ("a" <= c <= "z" or "0" <= c <= "9"):
-                return False
-    return not (w.startswith("-") or w.endswith("-") or "--" in w)
+    return len(parts[2]) == 5 and all("0" <= c <= "9" for c in parts[2])
 
 
 def _digits_ok(v):
@@ -533,20 +496,18 @@ def prove(corpus, document=None):
     add("key_three_parts", not bad_parts,
         f"names not <common>-<common>-<key>: {len(bad_parts)} {_fmt_list(bad_parts[:4])}")
 
-    kt = set()
-    kt_dups = []
-    for w in words:
-        last = w.rsplit("-", 1)[-1] if w else ""
-        if last in kt:
-            kt_dups.append(last)
-        else:
-            kt.add(last)
-    add("key_tokens_unique", not kt_dups,
-        f"distinct key tokens={len(kt)} duplicates={_fmt_list(kt_dups[:4])}")
-
     vals = [v for _, v in pairs]
     bad_val = [v for v in vals if not _digits_ok(v)]
     add("value_shape", not bad_val, f"values not [0-9]{{5}}: {len(bad_val)}")
+
+    mismatched = []
+    for w, v in pairs:
+        suffix = w.rsplit("-", 1)[-1] if w else ""
+        if suffix != v:
+            mismatched.append(f"{w} != {v}")
+    add("key_is_answer_value", not mismatched,
+        f"key suffix must equal answer value: violations={len(mismatched)} "
+        f"{_fmt_list(mismatched[:4])}")
 
     ws = set(words)
     vs = set(vals)
@@ -587,7 +548,7 @@ def prove(corpus, document=None):
         f"violations={len(swallow)} {_fmt_list(swallow[:4])}")
 
     ask_example = "<word> => <number>"
-    ex = extract(f"{SENT_PREFIX}word{SENT_MID}12345{SENT_SUFFIX}")
+    ex = extract(f"{SENT_PREFIX}harbour-stone-12345{SENT_MID}12345{SENT_SUFFIX}")
     example_safe = "=> 1" not in ask_example and len(ex) == 1
     add("ask_example_disjoint", example_safe,
         f"literal '<word> => <number>' has no 5-digit right side; probe parse={len(ex)}")
@@ -680,13 +641,12 @@ def main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
             "corpus-gen --books FILE [--books FILE ...] --n N --seed S --out FILE\n"
-            "Every needle key is TWO COMMON English words plus a unique KEY token:\n"
-            "  <common_a>-<common_b>-<key>.  Single common-word keys are banned (a common\n"
-            "  word recurs in the story prose -> unattributable hits).  The key token is\n"
-            "  globally unique, so keys are unique in the needle list and occur exactly\n"
-            "  once in the prompt document (prove with: corpus-gen prove --corpus FILE\n"
-            "  --document FILE).  Commonness is measured against the same books that\n"
-            "  supply the filler prose.  See AGENTS.md."
+            "Every needle key is TWO COMMON English words plus the ANSWER VALUE as\n"
+            "the key suffix: <common_a>-<common_b>-<value> (e.g. harbour-stone-35086).\n"
+            "Single common-word keys are banned (a common word recurs in the story\n"
+            "prose -> unattributable hits).  Duplicate word pairs are filtered out; no\n"
+            "random suffix is generated.  Commonness is measured against the same books\n"
+            "that supply the filler prose.  See AGENTS.md."
         ),
     )
     defaults = Config()
@@ -771,7 +731,7 @@ def main(argv=None):
         f"n={total} two-word-key={triple} grouped={grouped} groups={groups} "
         f"unique_words={uw} unique_values={uv}")
     print(
-        f"  key format = two-common-word+key | needle common-word frequency band "
+        f"  key format = <common_a>-<common_b>-<value> | needle common-word frequency band "
         f"(min element): {min_hits}..{max_hits} occurrences")
     if args.out is not None:
         print(f"  wrote {args.out}")

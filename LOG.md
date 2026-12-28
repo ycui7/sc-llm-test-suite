@@ -325,3 +325,20 @@ digit, e.g. `k7f2m9`). Needle word is `<common_a>-<common_b>-<keycode>`:
   tokenize-free/quick and against live /tokenize for ladder: all 6 pass
   (128K=127965, 192K=191740, 256K=255784, 384K=383515 prompt tokens).
 * Full unittest suite: 145/145 OK.
+
+
+## 2026-12-28 — needle key = two common words + ANSWER VALUE
+
+Owner ruling (correction): key is the answer value. Needle word is
+`<common_a>-<common_b>-<value>` (e.g. `harbour-stone-35086`); no random
+suffix or nonce token is generated. Candidate common-word pairs are filtered
+for duplicates so every needle (pair + value) is unique.
+
+* corpus-gen: key suffix = the 5-digit answer value; `_mint_key`/key-code
+  generator removed; duplicate pairs still skipped via the pair set.
+  prove check `key_tokens_unique` replaced by `key_is_answer_value`;
+  `word_shape_ok` is now exactly two lowercase word parts + 5-digit value.
+* All 8 keyed corpora regenerated (same seeds/densities); sha256 pins updated.
+* Reference excerpt haystack/index rebuilt (32K prefix_end_byte=136956,
+  64K=274274). qwen38-27b validation receipts regenerated: 6/6 PASS.
+* Full unittest suite: 145/145 OK.

@@ -125,9 +125,8 @@ class GenerateTests(unittest.TestCase):
             self.assertGreaterEqual(x.hits_b, cfg.min_word_hits)
             self.assertLessEqual(x.hits_a, cfg.max_word_hits)
             self.assertLessEqual(x.hits_b, cfg.max_word_hits)
-            self.assertTrue("a" <= parts[2][0] <= "z", parts[2])
-            self.assertTrue(all(("a" <= c <= "z") or ("0" <= c <= "9") for c in parts[2]), parts[2])
-            self.assertTrue(any("0" <= c <= "9" for c in parts[2]), f"key is word-like: {parts[2]}")
+            self.assertEqual(parts[2], str(x.value).zfill(5), x.word)
+            self.assertTrue(len(parts[2]) == 5 and parts[2].isdigit(), parts[2])
             self.assertNotIn(parts[2], keys, f"duplicate key token: {parts[2]}")
             keys.add(parts[2])
             self.assertNotIn(f"{parts[0]}-{parts[1]}", pairs)
@@ -250,8 +249,8 @@ class ProveTests(unittest.TestCase):
             self.assertTrue(any("skipped: pass --document" in l for l in lines))
 
     def test_word_shape_rejects_bad_tokens(self):
-        self.assertTrue(cg.word_shape_ok("harbour-stone-abc"))
-        for bad in ["", "-a", "a-", "a--b", "A-b", "a b", "a_b"]:
+        self.assertTrue(cg.word_shape_ok("harbour-stone-12345"))
+        for bad in ["", "-a", "a-", "a--b", "A-b", "a b", "a_b", "harbour-stone-abc", "harbour-stone-1234"]:
             self.assertFalse(cg.word_shape_ok(bad), bad)
 
 

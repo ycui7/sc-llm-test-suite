@@ -17,13 +17,13 @@ false "fabricated codeword" counts.
 
 ## Corpus rules (owner directives, 2026-12-16 + 2026-12-28)
 
-* **Every needle key is TWO COMMON English words plus a unique KEY token:
-  `<common_a>-<common_b>-<key>`.** Single common-word keys are BANNED: a common word (e.g.
-  `beauty`) recurs in the story prose, so a "hit" cannot be attributed to the archive entry
-  (incorrect hits).
-* The key is a short **non-word code** (6 chars: leading lowercase letter + letters/digits, at
-  least one digit, e.g. `k7f2m9`) and is **globally unique** across the corpus (one key in
-  exactly one needle). The two common words are distinct and their pair is unique.
+* **Every needle key is TWO COMMON English words plus the ANSWER VALUE as the key:**
+  `<common_a>-<common_b>-<value>` (e.g. `harbour-stone-35086`). Single common-word keys are
+  BANNED: a common word (e.g. `beauty`) recurs in the story prose, so a "hit" cannot be
+  attributed to the archive entry (incorrect hits).
+* Needles are generated from common-word pairs; duplicate pairs are filtered out (never hidden
+  behind a random suffix). The two common words are distinct; the pair is unique; the 5-digit
+  answer value is unique and equals the `-<value>` suffix.
 * **Commonness is measured against the filler books themselves**: a word must occur at least
   `min_word_hits` times (ordinary) and at most `max_word_hits` times (not a stopword, not buried in
   hundreds of distractors). Proper nouns are excluded (lowercase surface >= capitalized surface).
@@ -41,9 +41,9 @@ false "fabricated codeword" counts.
 
 1. Every key has exactly 3 hyphen parts and `kind == "two-word-key"`; no single common-word keys.
 2. First two parts are in the common lexicon (frequency band, not proper nouns) and differ.
-3. All full keys unique; all key tokens unique; no key is a substring of another; all values unique
-   5-digit; isolated pairs at Levenshtein >= `min_dist`.
-4. `prove --corpus --document`: word shape, 3 parts, unique key tokens, unique words/values, no
+3. All full keys unique; word pairs unique; key suffix equals the 5-digit answer value; no key is a
+   substring of another; isolated pairs at Levenshtein >= `min_dist`.
+4. `prove --corpus --document`: word shape, 3 parts, key==value, unique words/values, no
    containment, sentence non-swallow, and every key raw-occurs exactly once in the document.
 5. Same seed => identical corpus; ranks form a bijection; `pos` falls inside its rank bucket.
 6. Interference siblings share their first word, are never adjacent in the document, and the
