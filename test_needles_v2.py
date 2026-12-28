@@ -1383,7 +1383,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true",
                     help="build + tokenize only; report prompt size, no generation")
     ap.add_argument("--dump-document", default=None,
-                    help="write the built haystack+ask here and exit (for `corpus-gen prove`)")
+                    help="write the built haystack+ask here and exit (for `corpus_gen.py prove`)")
     ap.add_argument("--body-chars", type=int, default=None,
                     help="filler size (total hay chars); default 1,720,000 for legacy named "
                          "tests, or the calibration starting point when a prompt-length target "
@@ -1547,7 +1547,7 @@ def main():
         sys.exit(10)
 
     if args.dump_document:
-        # Proven offline by corpus-gen prove; no engine call needed, so this works while the lane is
+        # Proven offline by corpus_gen.py prove; no engine call needed, so this works while the lane is
         # still loading weights.
         with open(args.dump_document, "w", encoding="utf-8") as f:
             f.write(prompt)

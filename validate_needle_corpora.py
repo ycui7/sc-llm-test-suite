@@ -7,8 +7,8 @@ For each registered length ladder entry (common-word-needle-128k / -192k /
   2. calibrate body_chars against the engine tokenizer (/tokenize, no LLM
      generation) until the built prompt is within +/-0.5% of the length target;
   3. run the deterministic needle_guard over the exact built prompt;
-  4. run `corpus-gen prove --corpus FILE --document DOCUMENT` and require
-     VERDICT CORPUS_UNAMBIGUOUS;
+  4. run `python3 corpus-gen/corpus_gen.py prove --corpus FILE --document DOCUMENT`
+     and require VERDICT CORPUS_UNAMBIGUOUS;
   5. write a validation receipt (json) — no chat/completion request is sent.
 
 Exit 0 only if every selected corpus validates.
@@ -45,9 +45,9 @@ def main():
                     help="comma list of ladder labels to validate (default all four)")
     ap.add_argument("--tol-frac", type=float, default=v2.TARGET_PROMPT_TOL_FRAC,
                     help="prompt-token calibration tolerance (default 0.005 = 0.5%%)")
-    ap.add_argument("--corpus-gen-bin",
-                    default=os.path.join(HERE, "corpus-gen", "target", "release", "corpus-gen"),
-                    help="corpus-gen binary used for prove")
+    ap.add_argument("--corpus-gen-script",
+                    default=os.path.join(HERE, "corpus-gen", "corpus_gen.py"),
+                    help="corpus-gen Python script used for prove")
     ap.add_argument("--document-dir", default=None,
                     help="directory for built prompt documents (default: fresh temp dir)")
     ap.add_argument("--show-guard-counts", action="store_true",
@@ -60,9 +60,8 @@ def main():
     if missing:
         raise SystemExit(f"FATAL: unknown length label(s): {missing}; "
                          f"choose from {sorted(by_label)}")
-    if not os.path.exists(args.corpus_gen_bin):
-        raise SystemExit(f"FATAL: corpus-gen binary missing: {args.corpus_gen_bin} "
-                         f"(build it in corpus-gen/ first)")
+    if not os.path.exists(args.corpus_gen_script):
+        raise SystemExit(f"FATAL: corpus-gen script missing: {args.corpus_gen_script}")
 
     os.makedirs(args.out_dir, exist_ok=True)
     doc_dir = args.document_dir or tempfile.mkdtemp(prefix="needle-corpus-validation-")
@@ -140,7 +139,7 @@ def main():
                 continue
 
             proc = subprocess.run(
-                [args.corpus_gen_bin, "prove", "--corpus", corpus_path,
+                [sys.executable, args.corpus_gen_script, "prove", "--corpus", corpus_path,
                  "--document", doc_path],
                 capture_output=True, text=True)
             prove_ok = proc.returncode == 0 and "VERDICT CORPUS_UNAMBIGUOUS" in proc.stdout

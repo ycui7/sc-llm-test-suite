@@ -287,3 +287,18 @@ the story prose -> unattributable "incorrect hits"). Every needle key is now
   key containment, CLI exit codes, vendored triple-key corpus PASS.
 * prove on new corpus + dumped prompt: all checks PASS,
   KEYS_ONCE_IN_DOCUMENT total_occurrences=2048 == n, VERDICT CORPUS_UNAMBIGUOUS.
+
+
+## 2026-12-28 — corpus-gen ported from Rust to Python
+
+The repo mixed Rust (corpus-gen, Relax JIT) with Python. Owner ruling: make it
+all Python. `corpus-gen/` is now a single stdlib-only Python script
+`corpus_gen.py` (generate + `prove`), with the same SplitMix64 PRNG, same
+config defaults, and byte-identical JSON output: regenerating seeds 42 and
+128 from the four public-domain books reproduced the vendored corpora's
+pinned sha256 exactly (seed 42: 925dff1a…; seed 128: 07a55a7a…).
+The Rust crate (Cargo.toml, Cargo.lock, src/) and its target/ build cache
+are removed; `.gitignore` no longer needs the target entry. Tests moved to
+`tests/test_corpus_gen.py` (15 tests, incl. prove clean/missing-needle cases).
+`validate_needle_corpora.py` invokes `python3 corpus-gen/corpus_gen.py prove`
+via `--corpus-gen-script`; corpus-gen/AGENTS.md updated for the Python flow.

@@ -1,8 +1,9 @@
 # sc-llm-test-suite
 
 A rudimentary collection of basic test scripts to qualify a local model
-serving. Zero third-party dependencies (Python 3 stdlib only); talks to any
-OpenAI-compatible endpoint (vLLM, sglang, llama-server, or a gateway).
+serving. Zero third-party dependencies (Python 3 stdlib only — including the
+corpus generator under `corpus-gen/`); talks to any OpenAI-compatible
+endpoint (vLLM, sglang, llama-server, or a gateway).
 
 ## Qualification routine
 

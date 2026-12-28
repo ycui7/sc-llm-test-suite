@@ -33,10 +33,10 @@ false "fabricated codeword" counts.
 * Answer contract: `<word> => <value>`. Values are unique random 5-digit numbers.
 * **Prompt uniqueness (enforced deterministically)**: every needle key occurs EXACTLY ONCE as a
   whole key token in the prompt document actually sent. Checked by
-  `corpus-gen prove --corpus FILE --document FILE` (check `keys_once_in_document`) and by
+  `python3 corpus-gen/corpus_gen.py prove --corpus FILE --document FILE` (check `keys_once_in_document`) and by
   `needle_guard.py` inside the harness before any request is sent.
 
-## Invariants (enforced by `cargo test` and `corpus-gen prove`)
+## Invariants (enforced by `python3 -m unittest discover -s tests` and `corpus_gen.py prove`)
 
 1. Every key has exactly 3 hyphen parts and `kind == "two-word-key"`; no single common-word keys.
 2. First two parts are in the common lexicon (frequency band, not proper nouns) and differ.
@@ -49,22 +49,22 @@ false "fabricated codeword" counts.
    grouped class is spread across the archive.
 7. Undersized lexicon or impossible distance constraint fails loudly — filters never silently relax.
 
-## Run it (dev loop = Relax, per standing directive)
+## Run it
+
+Python 3 standard library only — no third-party packages, no Rust toolchain:
 
 ```sh
-RELAX=${RELAX:-relax}   # path to the Relax JIT binary
-cd corpus-gen
-$RELAX test corpus-gen
-$RELAX run corpus-gen -- --books ../corpus/moby_dick.txt --books ../corpus/great_expectations.txt \
-    --books ../corpus/pride_and_prejudice.txt --books ../corpus/sherlock_holmes.txt \
-    --n 2048 --seed 42 --out ../corpora/corpus-2048-common-key-s42.json
+cd ..   # repo root
+python3 corpus-gen/corpus_gen.py \
+    --books corpus/moby_dick.txt --books corpus/great_expectations.txt \
+    --books corpus/pride_and_prejudice.txt --books corpus/sherlock_holmes.txt \
+    --n 2048 --seed 42 --out corpora/corpus-2048-common-key-s42.json
 ```
 
-Ship with rustc, never with JIT artefacts:
+Run the test suite:
 
 ```sh
-export PATH=$HOME/.cargo/bin:$PATH
-cargo test && cargo build --release
+python3 -m unittest discover -s tests
 ```
 
 ## Proof + guard workflow (before sending a needle test to a model)
@@ -75,7 +75,7 @@ cd ..   # repo root
 python3 test_needles_v2.py --test common-word-needle-retrieval --model m --out-prefix /tmp/x \
     --dump-document /tmp/prompt.document --dry-run
 # 2. deterministic prompt proof (all checks incl. keys_once_in_document)
-corpus-gen/target/release/corpus-gen prove --corpus corpora/corpus-2048-common-key-s42.json \
+python3 corpus-gen/corpus_gen.py prove --corpus corpora/corpus-2048-common-key-s42.json \
     --document /tmp/prompt.document
 # 3. needle guard (every needle retrieved from corpus+prompt; missing/duplicate captured)
 python3 needle_guard.py --corpus corpora/corpus-2048-common-key-s42.json --document /tmp/prompt.document
@@ -87,8 +87,8 @@ or any corpus needle missing/extra in the deterministic extraction.
 
 ## Conventions
 
-* Std-only, no crates.io dependencies: must run on cluster nodes and inside the JIT with no network.
-* Determinism requires sorted iteration wherever a `HashMap` is walked; never emit HashMap order.
+* Std-only Python (no third-party packages): must run on cluster nodes and inside the JIT with no network.
+* Determinism requires sorted iteration wherever a dict is walked; never emit dict order.
 * `sha256sum` the corpus file into the qualification record so arms are comparable.
 * Tuning knobs are explicit: `--min-word-hits`, `--max-word-hits`, `--max-lexicon`, `--interference-frac`,
   `--min-dist`, `--syllables`. If a run fails, report the error and decide — do not weaken a filter.
