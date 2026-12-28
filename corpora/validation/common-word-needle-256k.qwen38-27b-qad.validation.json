@@ -5,7 +5,7 @@
   "corpus_sha256": "56f6ad898665e7c2b596c7c2042c5f4aa2629374e548338b1be93776398435ea",
   "target_prompt_tokens": 256000,
   "tokenizer_model": "qwen38-27b-qad",
-  "tokenize_url": "http://<host>:8000/tokenize",
+  "tokenize_url": "http://gx10-f9e3.tail689390.ts.net:8000/tokenize",
   "llm_requests_sent": 0,
   "body_chars": 1242097,
   "prompt_tokens": 255610,

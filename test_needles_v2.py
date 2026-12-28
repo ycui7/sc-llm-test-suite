@@ -140,22 +140,29 @@ NAMED_TESTS = {
 # disjoint needle words across the ladder) and a target_prompt_tokens pin. The
 # harness calibrates --body-chars against the live tokenizer to hit the target
 # within 0.5% BEFORE any generation request. K = decimal thousand tokens.
+#
+# DENSITY IS HELD CONSTANT across the ladder: 1024 needles per 128K prompt
+# tokens (owner directive 2026-12-28: 2048 needles at 128K is too dense).
+# 128K -> 1024, 192K -> 1536, 256K -> 2048, 384K -> 3072.
 # ---------------------------------------------------------------------------
+LENGTH_NEEDLES_PER_128K = 1024
 LENGTH_LADDER = [
-    ("128k", "common-word-needle-128k", "corpus-2048-common-key-128k.json",
-     "07a55a7ac86cb1897e0e66b28e744f2ca83ea75ed0b58db20c44f55e1a5f1949", 128_000),
-    ("192k", "common-word-needle-192k", "corpus-2048-common-key-192k.json",
-     "2fdac7f69907738a4b46ac8bffec549e4ecc088cbbd041c82790a3bd531c103b", 192_000),
+    ("128k", "common-word-needle-128k", "corpus-1024-common-key-128k.json",
+     "d9bd5d962b31b757b382c1520a1602a6d95e2e4ef4c7ccef8e99b01b5351aab3", 128_000),
+    ("192k", "common-word-needle-192k", "corpus-1536-common-key-192k.json",
+     "b12d018957d0508be56545186ab0fa64a6a18b33ec2550d12d6bd09215f71478", 192_000),
     ("256k", "common-word-needle-256k", "corpus-2048-common-key-256k.json",
      "56f6ad898665e7c2b596c7c2042c5f4aa2629374e548338b1be93776398435ea", 256_000),
-    ("384k", "common-word-needle-384k", "corpus-2048-common-key-384k.json",
-     "0e79d9f5a5f9711bf5a6bfe07fd6ca08b7b7452715a4d1414bf6ba66386702bf", 384_000),
+    ("384k", "common-word-needle-384k", "corpus-3072-common-key-384k.json",
+     "46e13531689c708a1de467d8e4f358d5b3acb6d710f76861270523940f75f6e2", 384_000),
 ]
 for _label, _name, _file, _sha, _target in LENGTH_LADDER:
+    _n = _target * LENGTH_NEEDLES_PER_128K // 128_000
     NAMED_TESTS[_name] = {
         "corpus": _file,
         "sha256": _sha,
         "target_prompt_tokens": _target,
+        "expected_needles": _n,
         "length_label": _label.upper(),
         "reports": ["recall", "absent", "fabricated", "duplicates", "position_deciles"],
     }
@@ -191,13 +198,15 @@ CALIBRATION_PINS = {
     },
 }
 # Prompt-length targets are calibrated per live tokenizer, so a named length
-# test needs pinned prompt tokens (1% window) and a full 2048-line thinking
-# budget: per-line-allow 128 -> 262,144 tokens.
+# test needs pinned prompt tokens (1% window) and a density-scaled thinking
+# budget: per-line-allow 128 -> n * 128 tokens (1024 needles at 128K = 131,072;
+# 1536 at 192K = 196,608; 2048 at 256K = 262,144; 3072 at 384K = 393,216).
 for _label, _name, _file, _sha, _target in LENGTH_LADDER:
+    _n = _target * LENGTH_NEEDLES_PER_128K // 128_000
     CALIBRATION_PINS[_name] = {
         "prompt_tokens": _target,
         "tol_frac": 0.01,
-        "min_completion_budget": 262_144,
+        "min_completion_budget": _n * 128,
     }
 
 

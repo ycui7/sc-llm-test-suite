@@ -78,12 +78,16 @@ class TestNamedRegistry(unittest.TestCase):
             self.assertEqual(t["target_prompt_tokens"], target)
             self.assertEqual(t["length_label"], label.upper())
             self.assertEqual(v2.CALIBRATION_PINS[name]["prompt_tokens"], target)
-            self.assertEqual(v2.CALIBRATION_PINS[name]["min_completion_budget"], 262_144)
+            expected_n = target * v2.LENGTH_NEEDLES_PER_128K // 128_000
+            self.assertEqual(t["expected_needles"], expected_n)
+            self.assertEqual(v2.CALIBRATION_PINS[name]["min_completion_budget"], expected_n * 128)
             seens.append(file)
         self.assertEqual(len(set(seens)), 4)
         for label, f in zip(labels, seens):
             d = json.loads((CORPORA / f).read_text())
             self.assertEqual(d["params"]["seed"], int(label[:-1]))
+            self.assertEqual(len(d["needles"]),
+                             int(label[:-1]) * v2.LENGTH_NEEDLES_PER_128K // 128)
             self.assertEqual({x["kind"] for x in d["needles"]}, {"two-word-key"})
             for x in d["needles"]:
                 self.assertEqual(x["word"].count("-"), 2, x["word"])
