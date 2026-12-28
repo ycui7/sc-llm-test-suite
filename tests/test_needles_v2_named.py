@@ -38,7 +38,7 @@ class TestNamedRegistry(unittest.TestCase):
         # single source of truth the registry must agree with.
         self.assertEqual(
             v2.NAMED_TESTS["common-word-needle-retrieval"]["sha256"],
-            "263ba3efe9c3945c44f2f8b9a726d4baff4e9635ea0f482ecb8f104629fb3721")
+            "925dff1af8cccfd7c3788ec41ebddeacb170ae38d9d170431a84951a16c135e6")
         for name, t in v2.NAMED_TESTS.items():
             self.assertEqual(v2.corpus_sha256(str(CORPORA / t["corpus"])),
                              t["sha256"], name)
@@ -64,6 +64,34 @@ class TestNamedRegistry(unittest.TestCase):
         with self.assertRaises(SystemExit):
             v2.resolve_named_test("no-such-test")
 
+    def test_prompt_length_ladder_registered_with_own_corpus_and_target(self):
+        # Owner directive 2026-12-28: 128K/192K/256K/384K prompt lengths, each
+        # with its own corpus, calibrated target and distinct seed.
+        labels = [x[0] for x in v2.LENGTH_LADDER]
+        self.assertEqual(labels, ["128k", "192k", "256k", "384k"])
+        seens = []
+        for label, name, file, sha, target in v2.LENGTH_LADDER:
+            self.assertIn(name, v2.NAMED_TESTS)
+            t = v2.NAMED_TESTS[name]
+            self.assertEqual(t["corpus"], file)
+            self.assertEqual(t["sha256"], sha)
+            self.assertEqual(t["target_prompt_tokens"], target)
+            self.assertEqual(t["length_label"], label.upper())
+            self.assertEqual(v2.CALIBRATION_PINS[name]["prompt_tokens"], target)
+            self.assertEqual(v2.CALIBRATION_PINS[name]["min_completion_budget"], 262_144)
+            seens.append(file)
+        self.assertEqual(len(set(seens)), 4)
+        for label, f in zip(labels, seens):
+            d = json.loads((CORPORA / f).read_text())
+            self.assertEqual(d["params"]["seed"], int(label[:-1]))
+            self.assertEqual({x["kind"] for x in d["needles"]}, {"two-word-key"})
+            for x in d["needles"]:
+                self.assertEqual(x["word"].count("-"), 2, x["word"])
+        self.assertEqual(sorted(v2.LENGTH_TEST_NAMES), sorted(["common-word-needle-128k",
+                                                               "common-word-needle-192k",
+                                                               "common-word-needle-256k",
+                                                               "common-word-needle-384k"]))
+
 
 class TestCorpusShape(unittest.TestCase):
     """Boundary check: verify the data where it enters."""
@@ -75,9 +103,14 @@ class TestCorpusShape(unittest.TestCase):
         self.assertEqual(len(d["needles"]), 2048)
 
     def test_common_corpus_kinds(self):
-        d = json.loads((CORPORA / "corpus-2048-common-s42.json").read_text())
+        # Owner directive 2026-12-28: every key is two common words + unique key.
+        t = v2.NAMED_TESTS["common-word-needle-retrieval"]
+        d = json.loads((CORPORA / t["corpus"]).read_text())
+        self.assertEqual(d.get("key_format"), "two-common-word+key")
         kinds = {x["kind"] for x in d["needles"]}
-        self.assertEqual(kinds, {"word", "compound", "invented"})
+        self.assertEqual(kinds, {"two-word-key"})
+        for x in d["needles"]:
+            self.assertEqual(x["word"].count("-"), 2, x["word"])
 
 
 class TestTokenAccountingGuard(unittest.TestCase):
@@ -185,7 +218,7 @@ class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
             self.assertEqual(g["fabricated"], [])
             self.assertEqual(g["duplicates"], 0)
             self.assertEqual(g["corpus_sha256"],
-                             "263ba3efe9c3945c44f2f8b9a726d4baff4e9635ea0f482ecb8f104629fb3721")
+                             "925dff1af8cccfd7c3788ec41ebddeacb170ae38d9d170431a84951a16c135e6")
         finally:
             self.ep.close()
 

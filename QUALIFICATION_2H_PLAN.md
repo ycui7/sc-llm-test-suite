@@ -6,7 +6,7 @@ with every gate scored mechanically and every failure classified
 
 **Harness:** `sc-llm-test-suite` (stdlib-only, no agent-tooling deps) +
 `llama-benchy` + `lm-eval-harness` (scoring only). All traffic through the
-fleet Bifrost gateway (URL supplied via `QC_BASE_URL`, not committed); the
+fleet gateway (URL supplied via `QC_BASE_URL`, not committed); the
 raw engine endpoint is used **only** for the speed matrix.
 
 ---
@@ -51,7 +51,7 @@ tokens** (needles haystack + dense-retrieval corpus + coding turns dominate the 
 |---|---|---|---|---|
 | Desktop GPU (~250 t/s, this box, measured 257/460/648) | 150–300 | ~35 min | ~55 min | ~85 min ✅ fits 2h |
 | Cluster / mid (~40 t/s) | 40 | ~65 min | ~85 min | ~115 min — tight |
-| Edge (~8 t/s, Orin-class) | 8 | >2h | — | — ✗ T1 only, reduced needles, say so |
+| Edge (~8 t/s, edge-class) | 8 | >2h | — | — ✗ T1 only, reduced needles, say so |
 
 **Auto-triage rule:** `wall_est > 100 min` → drop T3, then shrink the 2048 gate to 1025.
 `wall_est > 180 min` → T1 only + reduced needle count, **and label the record as a
@@ -63,7 +63,7 @@ reduced gate** (never silently lower the bar on a reasoning-capable model).
 
 | t+ | Min | Gate | Note |
 |---|---|---|---|
-| 00:00 | 5 | **Preflight** | `GET /v1/models` via Bifrost, exact served id, `/health`, engine log clean, **drop_caches** on serving node, gateway datasheet gate (context_length + input_modalities + non-empty pricing). Fast-fail 400s: server-rejects-oversized (no auto-truncate), tool parser enabled, ctx ≥ 128K. |
+| 00:00 | 5 | **Preflight** | `GET /v1/models` via the gateway, exact served id, `/health`, engine log clean, **drop_caches** on serving node, gateway datasheet gate (context_length + input_modalities + non-empty pricing). Fast-fail 400s: server-rejects-oversized (no auto-truncate), tool parser enabled, ctx ≥ 128K. |
 | 00:05 | 4 | Coherence | temp 0, thinking OFF for output-only tasks, `max_tokens=32768` always |
 | 00:09 | 3 | Tool-call leak + tool calling | 3/3 |
 | 00:12 | 5 | Multi-turn tool call | C1/C2/C3 — **the 20-min gate**, hard timeout 15 min |

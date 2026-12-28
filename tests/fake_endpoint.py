@@ -93,8 +93,9 @@ class FakeEndpoint:
     """
 
     def __init__(self, responder=None, running=0, metrics_available=True,
-                 chunk_parts=4, chunk_delay=0.0):
+                 chunk_parts=4, chunk_delay=0.0, models=None):
         self.requests = []          # list of {"path":..., "body":dict}
+        self.models = models        # /v1/models data[] entries (None -> 404)
         self.responder = responder or echo_all_needles
         self._calls = {"chat": 0}
         self.metrics_available = metrics_available
@@ -112,7 +113,14 @@ class FakeEndpoint:
             def do_GET(self):
                 facade.requests.append({"path": self.path, "body": None,
                                         "headers": dict(self.headers)})
-                if self.path.rstrip("/").endswith("/metrics"):
+                if self.path.rstrip("/").endswith("/models") and facade.models is not None:
+                    blob = json.dumps({"object": "list", "data": facade.models}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(blob)))
+                    self.end_headers()
+                    self.wfile.write(blob)
+                elif self.path.rstrip("/").endswith("/metrics"):
                     facade.metrics_calls += 1
                     if not facade.metrics_available:
                         self.send_error(404, "no metrics")

@@ -13,9 +13,12 @@
 //!    (`numbers: 93810`, `Archive: 44438`), manufacturing "fabricated codeword" counts that were
 //!    grader artefacts.
 //!
-//! Corpus rules (owner directives, 2026-12-16):
-//!   * needles are COMMON English words -- not rare book words -- or two-word combinations of common
-//!     words; 7/8 of the corpus is real English, 1/8 may be invented codewords;
+//! Corpus rules (owner directives, 2026-12-16 + 2026-12-28):
+//!   * every needle key is TWO COMMON English words plus a unique KEY token
+//!     (`<common_a>-<common_b>-<key>`); single common-word keys are banned because a common word
+//!     recurs in the story prose and any "hit" would be unattributable (incorrect hits);
+//!   * the key token is globally unique across the corpus, so every needle key is unique in the
+//!     needle list AND occurs exactly once in the prompt document (checked by `prove --document`);
 //!   * "common" is measured from the filler books themselves: a word must occur at least
 //!     `min_word_hits` times (so it is ordinary) and at most `max_word_hits` times (so it is not a
 //!     stopword, and so the archive does not bury the needle in 900 distractors);
@@ -70,7 +73,7 @@ const CODAS: [&str; 12] = [
     "nd", "rk", "lt", "st", "mp", "rt", "sk", "th", "lk", "rn", "sh", "pt",
 ];
 
-/// One pronounceable nonce -- used ONLY for the 1/8 invented quota.
+/// One pronounceable nonce -- the unique KEY token appended to every needle key.
 pub fn nonce(rng: &mut Rng, syllables: usize) -> String {
     let mut s = String::new();
     for _ in 0..syllables.max(1) {
@@ -228,9 +231,9 @@ pub struct Needle {
     /// Declared interference group; None for isolated items.
     pub group: Option<usize>,
     pub seq: usize,
-    /// "word" | "compound" | "invented".
+    /// Always "two-word-key" (<common>-<common>-<key>).
     pub kind: &'static str,
-    /// Occurrences in the filler of each element (0 for invented) -- the commonness audit.
+    /// Occurrences in the filler of each common-word element -- the commonness audit.
     pub hits_a: usize,
     pub hits_b: usize,
 }
@@ -239,11 +242,7 @@ pub struct Needle {
 pub struct Config {
     pub n: usize,
     pub seed: u64,
-    /// Fraction of needles that must be real common English (owner: 7/8).
-    pub real_frac: f64,
-    /// Fraction of the non-grouped real items that are two-word combinations.
-    pub compound_frac: f64,
-    /// Fraction of real items inside declared interference groups (always compounds).
+    /// Fraction of needles inside declared interference groups (all triple keys).
     pub interference_frac: f64,
     pub group_size: usize,
     /// Minimum pairwise Levenshtein distance among isolated items.
@@ -255,6 +254,7 @@ pub struct Config {
     pub max_word_hits: usize,
     /// Cap on lexicon size (keeps the pool to the ordinary core of the vocabulary).
     pub max_lexicon: usize,
+    /// Syllables in the unique key token appended to every needle.
     pub syllables: usize,
 }
 
@@ -263,8 +263,6 @@ impl Default for Config {
         Config {
             n: 2048,
             seed: 42,
-            real_frac: 0.875,
-            compound_frac: 0.5,
             interference_frac: 0.10,
             group_size: 3,
             min_dist: 3,
@@ -284,7 +282,6 @@ pub enum Error {
     TooDense { what: String, detail: String },
     GroupBuild { need: usize, attempts: usize },
     GroupSize,
-    BadRatio,
 }
 
 impl std::fmt::Display for Error {
@@ -306,7 +303,6 @@ impl std::fmt::Display for Error {
                  the lexicon is too small for compound siblings"
             ),
             Error::GroupSize => write!(f, "group_size must be >= 2"),
-            Error::BadRatio => write!(f, "real_frac must be within 0..=1"),
         }
     }
 }
@@ -314,25 +310,25 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Generate the corpus. All randomness comes from `cfg.seed`.
+///
+/// Key format (owner directive 2026-12-28): every needle key is TWO COMMON WORDS plus a unique
+/// KEY token -- `<word_a>-<word_b>-<key>`. Single common words are banned: a common word occurs
+/// many times in the story prose, so a "hit" cannot be attributed to the archive entry. The key
+/// token comes from the nonce generator and is globally unique across the corpus, so every needle
+/// key is unique in the needle list AND occurs exactly once in the prompt document (proven by
+/// `corpus-gen prove --document`).
 pub fn generate(cfg: &Config, lex: &[Lex]) -> Result<Vec<Needle>, Error> {
     if cfg.group_size < 2 {
         return Err(Error::GroupSize);
     }
-    if !(0.0..=1.0).contains(&cfg.real_frac) {
-        return Err(Error::BadRatio);
-    }
-    let real_target = ((cfg.n as f64) * cfg.real_frac) as usize;
-    let inv_target = cfg.n - real_target;
-    let grouped_raw = ((real_target as f64) * cfg.interference_frac.clamp(0.0, 1.0)) as usize;
+    let n = cfg.n;
+    let grouped_raw = ((n as f64) * cfg.interference_frac.clamp(0.0, 1.0)) as usize;
     let grouped = grouped_raw - (grouped_raw % cfg.group_size);
     let need_groups = grouped / cfg.group_size;
-    let free_real = real_target - grouped;
-    let free_compound = ((free_real as f64) * cfg.compound_frac.clamp(0.0, 1.0)) as usize;
-    let free_word = free_real - free_compound;
 
-    if lex.len() < (free_word + 1).max(cfg.group_size + 1) {
+    if lex.len() < 2 {
         return Err(Error::LexiconTooSmall {
-            need: free_word + 1,
+            need: 2,
             have: lex.len(),
             min_word_hits: cfg.min_word_hits,
             max_word_hits: cfg.max_word_hits,
@@ -340,14 +336,27 @@ pub fn generate(cfg: &Config, lex: &[Lex]) -> Result<Vec<Needle>, Error> {
     }
 
     let mut rng = Rng::new(cfg.seed);
-    let mut out: Vec<Needle> = Vec::with_capacity(cfg.n);
-    let mut used: HashSet<String> = HashSet::new();
+    let mut out: Vec<Needle> = Vec::with_capacity(n);
+    let mut used: HashSet<String> = HashSet::new();       // full needle keys
+    let mut used_keys: HashSet<String> = HashSet::new();  // third-part key tokens (globally unique)
+    let mut used_pairs: HashSet<String> = HashSet::new(); // two-common-word prefixes (unique pairs)
     let mut values: HashSet<u32> = HashSet::new();
     // Isolated items only: interference siblings are deliberately confusable and are excluded from
     // the distance constraint, otherwise "controlled interference" would be impossible to build.
-    let mut isolated: Vec<String> = Vec::with_capacity(cfg.n);
+    let mut isolated: Vec<String> = Vec::with_capacity(n);
 
-    // ---- declared interference: compound siblings sharing their first word.
+    fn mint_key(rng: &mut Rng, cfg: &Config, used_keys: &mut HashSet<String>) -> Option<String> {
+        for _ in 0..64 {
+            let k = nonce(rng, cfg.syllables);
+            if used_keys.insert(k.clone()) {
+                return Some(k);
+            }
+        }
+        None
+    }
+
+    // ---- declared interference: siblings share the first common word (stem), each with its own
+    // second word and unique key token.
     let mut g = 0usize;
     let mut gattempts = 0usize;
     while out.len() < grouped {
@@ -356,30 +365,36 @@ pub fn generate(cfg: &Config, lex: &[Lex]) -> Result<Vec<Needle>, Error> {
             return Err(Error::GroupBuild { need: need_groups, attempts: gattempts });
         }
         let stem = &lex[rng.below(lex.len())];
-        if stem.word.contains('-') {
-            continue;
-        }
-        let mut sib: Vec<(&Lex, &Lex)> = Vec::with_capacity(cfg.group_size);
+        let mut sib: Vec<(&Lex, String)> = Vec::with_capacity(cfg.group_size);
         let mut picks: HashSet<String> = HashSet::new();
         let mut tries = 0usize;
-        while sib.len() < cfg.group_size && tries < 2_000 {
+        while sib.len() < cfg.group_size && tries < 4_000 {
             tries += 1;
             let other = &lex[rng.below(lex.len())];
             if other.word == stem.word || picks.contains(&other.word) {
                 continue;
             }
-            let cand = format!("{}-{}", stem.word, other.word);
-            if used.contains(&cand) {
+            let pair = format!("{}-{}", stem.word, other.word);
+            if used_pairs.contains(&pair) {
+                continue;
+            }
+            let Some(key) = mint_key(&mut rng, cfg, &mut used_keys) else { continue };
+            let cand = format!("{pair}-{key}");
+            if used.contains(&cand) || conflicts(&used, &cand) {
+                used_keys.remove(&key);
                 continue;
             }
             picks.insert(other.word.clone());
-            sib.push((stem, other));
+            used_pairs.insert(pair);
+            sib.push((other, key));
         }
         if sib.len() < cfg.group_size {
+            // roll back partially minted siblings' bookkeeping is unnecessary: their keys stay
+            // used (collision-free), and no Needle was emitted for them.
             continue;
         }
-        for (a, b) in sib {
-            let cand = format!("{}-{}", a.word, b.word);
+        for (other, key) in sib {
+            let cand = format!("{}-{}-{}", stem.word, other.word, key);
             let value = unique_value(&mut rng, &mut values);
             let seq = out.len();
             used.insert(cand.clone());
@@ -390,50 +405,48 @@ pub fn generate(cfg: &Config, lex: &[Lex]) -> Result<Vec<Needle>, Error> {
                 rank: 0,
                 group: Some(g),
                 seq,
-                kind: "compound",
-                hits_a: a.total(),
-                hits_b: b.total(),
+                kind: "two-word-key",
+                hits_a: stem.total(),
+                hits_b: other.total(),
             });
         }
         g += 1;
     }
 
-    // ---- free real items: single common words and two-word combinations.
+    // ---- free items: every key is <common_a>-<common_b>-<unique_key>.
     let mut attempts = 0usize;
-    let budget = (free_real * 4000).max(500_000);
-    while out.len() < real_target {
+    let budget = (n * 4000).max(500_000);
+    while out.len() < n {
         attempts += 1;
         if attempts > budget {
             return Err(Error::TooDense {
-                what: format!("{free_real} common items (reached {})", out.len()),
+                what: format!("{} two-common-word+key needles (reached {})", n, out.len()),
                 detail: format!("gave up after {attempts} draws at min_dist {}", cfg.min_dist),
             });
         }
-        let want_compound = if out.len() < grouped + free_compound {
-            true
-        } else {
-            false
-        };
-        let (cand, ha, hb, kind) = if want_compound {
-            let a = &lex[rng.below(lex.len())];
-            let b = &lex[rng.below(lex.len())];
-            if a.word == b.word {
-                continue;
-            }
-            (format!("{}-{}", a.word, b.word), a.total(), b.total(), "compound")
-        } else {
-            let a = &lex[rng.below(lex.len())];
-            (a.word.clone(), a.total(), 0usize, "word")
-        };
-        if used.contains(&cand) {
+        let a = &lex[rng.below(lex.len())];
+        let b = &lex[rng.below(lex.len())];
+        if a.word == b.word {
+            continue;
+        }
+        let pair = format!("{}-{}", a.word, b.word);
+        if used_pairs.contains(&pair) {
+            continue;
+        }
+        let Some(key) = mint_key(&mut rng, cfg, &mut used_keys) else { continue };
+        let cand = format!("{pair}-{key}");
+        if used.contains(&cand) || conflicts(&used, &cand) {
+            used_keys.remove(&key);
             continue;
         }
         if cfg.min_dist > 0 && isolated.iter().any(|x| lev(x, &cand) < cfg.min_dist) {
+            used_keys.remove(&key);
             continue;
         }
         let value = unique_value(&mut rng, &mut values);
         let seq = out.len();
         used.insert(cand.clone());
+        used_pairs.insert(pair);
         isolated.push(cand.clone());
         out.push(Needle {
             word: cand,
@@ -442,44 +455,9 @@ pub fn generate(cfg: &Config, lex: &[Lex]) -> Result<Vec<Needle>, Error> {
             rank: 0,
             group: None,
             seq,
-            kind,
-            hits_a: ha,
-            hits_b: hb,
-        });
-    }
-
-    // ---- invented codeword quota (1/8)
-    let mut iattempts = 0usize;
-    let ibudget = (inv_target * 8000).max(400_000);
-    while out.len() < cfg.n {
-        iattempts += 1;
-        if iattempts > ibudget {
-            return Err(Error::TooDense {
-                what: format!("{inv_target} invented codewords"),
-                detail: format!("gave up after {iattempts} draws at min_dist {}", cfg.min_dist),
-            });
-        }
-        let w = nonce(&mut rng, cfg.syllables);
-        if used.contains(&w) {
-            continue;
-        }
-        if cfg.min_dist > 0 && isolated.iter().any(|x| lev(x, &w) < cfg.min_dist) {
-            continue;
-        }
-        let value = unique_value(&mut rng, &mut values);
-        let seq = out.len();
-        used.insert(w.clone());
-        isolated.push(w.clone());
-        out.push(Needle {
-            word: w,
-            value,
-            pos: 0.0,
-            rank: 0,
-            group: None,
-            seq,
-            kind: "invented",
-            hits_a: 0,
-            hits_b: 0,
+            kind: "two-word-key",
+            hits_a: a.total(),
+            hits_b: b.total(),
         });
     }
 
@@ -499,6 +477,15 @@ pub fn generate(cfg: &Config, lex: &[Lex]) -> Result<Vec<Needle>, Error> {
     Ok(out)
 }
 
+/// True if `w` is contained in, or contains, any already-accepted needle.
+///
+/// Levenshtein alone did not catch this: `pulled-alive` vs `alive` is distance 6, which passes
+/// min_dist 3, yet the pair is confusable for the model and the corpus proof flagged 1,201 such
+/// pairs. Containment is the relation that actually matters for a verbatim-binding test.
+fn conflicts(used: &HashSet<String>, w: &str) -> bool {
+    used.iter().any(|x| x.contains(w) || w.contains(x.as_str()))
+}
+
 fn unique_value(rng: &mut Rng, seen: &mut HashSet<u32>) -> u32 {
     loop {
         let v = rng.range(10_000, 100_000);
@@ -513,23 +500,23 @@ pub fn answer_line(nd: &Needle) -> String {
     format!("{} => {}", nd.word, nd.value)
 }
 
-/// (real, invented, compounds, grouped, unique_values).
+/// (total, two-word-key items, grouped, unique_words, unique_values).
 pub fn stats(needles: &[Needle]) -> (usize, usize, usize, usize, usize) {
-    let real = needles.iter().filter(|x| x.kind != "invented").count();
-    let inv = needles.len() - real;
-    let comp = needles.iter().filter(|x| x.kind == "compound").count();
+    let total = needles.len();
+    let triple = needles.iter().filter(|x| x.kind == "two-word-key").count();
     let grouped = needles.iter().filter(|x| x.group.is_some()).count();
+    let uw = needles.iter().map(|x| x.word.clone()).collect::<HashSet<String>>().len();
     let uv = needles.iter().map(|x| x.value).collect::<HashSet<u32>>().len();
-    (real, inv, comp, grouped, uv)
+    (total, triple, grouped, uw, uv)
 }
 
 /// Std-only JSON writer.
 pub fn to_json(cfg: &Config, lexicon_size: usize, needles: &[Needle]) -> String {
     let mut s = String::with_capacity(needles.len() * 140 + 384);
-    s.push_str("{\n  \"generator\": \"corpus-gen\",\n  \"params\": {\n");
+    s.push_str("{\n  \"generator\": \"corpus-gen\",\n  \"key_format\": \"two-common-word+key\",\n  \"params\": {\n");
     s.push_str(&format!(
-        "    \"n\": {}, \"seed\": {}, \"real_frac\": {}, \"compound_frac\": {}, \"interference_frac\": {},\n    \"group_size\": {}, \"min_dist\": {}, \"min_len\": {}, \"max_len\": {},\n    \"min_word_hits\": {}, \"max_word_hits\": {}, \"max_lexicon\": {}, \"syllables\": {}, \"lexicon_size\": {}\n",
-        cfg.n, cfg.seed, cfg.real_frac, cfg.compound_frac, cfg.interference_frac, cfg.group_size,
+        "    \"n\": {}, \"seed\": {}, \"interference_frac\": {},\n    \"group_size\": {}, \"min_dist\": {}, \"min_len\": {}, \"max_len\": {},\n    \"min_word_hits\": {}, \"max_word_hits\": {}, \"max_lexicon\": {}, \"syllables\": {}, \"lexicon_size\": {}\n",
+        cfg.n, cfg.seed, cfg.interference_frac, cfg.group_size,
         cfg.min_dist, cfg.min_len, cfg.max_len, cfg.min_word_hits, cfg.max_word_hits,
         cfg.max_lexicon, cfg.syllables, lexicon_size
     ));
@@ -662,8 +649,6 @@ mod tests {
         Config {
             n: 64,
             seed: 7,
-            real_frac: 0.875,
-            compound_frac: 0.5,
             interference_frac: 0.15,
             group_size: 3,
             min_dist: 2,
@@ -693,48 +678,39 @@ mod tests {
     }
 
     #[test]
-    fn ratio_is_seven_eighths_real_one_eighth_invented() {
-        let lex = fixture_lex();
-        assert!(lex.len() > 60, "fixture lexicon too small: {}", lex.len());
-        let nd = generate(&cfg_small(), &lex).expect("generate");
-        let (real, inv, _, _, _) = stats(&nd);
-        assert_eq!(nd.len(), 64);
-        assert_eq!(real, 56, "7/8 of 64 must be real English");
-        assert_eq!(inv, 8, "1/8 may be invented");
-    }
-
-    #[test]
-    fn every_real_element_is_a_common_lexicon_word() {
+    fn every_key_is_two_common_words_plus_a_unique_key() {
+        let cfg = cfg_small();
         let lex = fixture_lex();
         let set: HashSet<&String> = lex.iter().map(|l| &l.word).collect();
-        let nd = generate(&cfg_small(), &lex).expect("generate");
-        for x in nd.iter().filter(|n| n.kind != "invented") {
-            if x.kind == "compound" {
-                let parts: Vec<&str> = x.word.split('-').collect();
-                assert_eq!(parts.len(), 2, "compound must be exactly two words: {}", x.word);
-                assert!(set.contains(&parts[0].to_string()), "unknown first word {}", parts[0]);
-                assert!(set.contains(&parts[1].to_string()), "unknown second word {}", parts[1]);
-                assert!(x.hits_a >= cfg_small().min_word_hits && x.hits_b >= cfg_small().min_word_hits,
-                        "compound element is not common: {}", x.word);
-            } else {
-                assert!(set.contains(&x.word), "unknown word {}", x.word);
-                assert!(x.hits_a >= cfg_small().min_word_hits, "not common: {}", x.word);
-                assert!(x.hits_a <= cfg_small().max_word_hits, "stopword-level: {}", x.word);
-            }
+        let nd = generate(&cfg, &lex).expect("generate");
+        assert_eq!(nd.len(), 64);
+        let mut keys: HashSet<String> = HashSet::new();
+        let mut pairs: HashSet<String> = HashSet::new();
+        let mut words: HashSet<String> = HashSet::new();
+        for x in &nd {
+            assert_eq!(x.kind, "two-word-key", "unexpected kind on {}", x.word);
+            let parts: Vec<&str> = x.word.split('-').collect();
+            assert_eq!(parts.len(), 3, "key must be word-word-key: {}", x.word);
+            assert!(set.contains(&parts[0].to_string()), "unknown first word {}", parts[0]);
+            assert!(set.contains(&parts[1].to_string()), "unknown second word {}", parts[1]);
+            assert_ne!(parts[0], parts[1], "two common words must differ: {}", x.word);
+            assert!(x.hits_a >= cfg.min_word_hits && x.hits_b >= cfg.min_word_hits,
+                    "common-word component is not common: {}", x.word);
+            assert!(x.hits_a <= cfg.max_word_hits && x.hits_b <= cfg.max_word_hits,
+                    "stopword-level component: {}", x.word);
+            assert!(parts[2].chars().all(|c| c.is_ascii_lowercase()), "bad key token: {}", parts[2]);
+            assert!(keys.insert(parts[2].to_string()), "duplicate key token: {}", parts[2]);
+            assert!(pairs.insert(format!("{}-{}", parts[0], parts[1])), "duplicate word pair: {}", x.word);
+            assert!(words.insert(x.word.clone()), "duplicate full key: {}", x.word);
         }
-    }
-
-    #[test]
-    fn compounds_and_single_words_are_both_present() {
-        let lex = fixture_lex();
-        let nd = generate(&cfg_small(), &lex).expect("generate");
-        let (real, inv, comp, grouped, uv) = stats(&nd);
-        assert!(comp > 0, "expected two-word combinations");
-        let singles = nd.iter().filter(|x| x.kind == "word").count();
-        assert!(singles > 0, "expected single common words too");
-        assert_eq!(uv, nd.len());
-        assert!(grouped > 0 && grouped % cfg_small().group_size == 0);
-        assert!(real + inv == nd.len());
+        let any_single = nd.iter().filter(|x| x.word.split('-').count() == 1).count();
+        assert_eq!(any_single, 0, "single common-word keys are banned");
+        let (total, triple, grouped, uw, uv) = stats(&nd);
+        assert_eq!(total, 64);
+        assert_eq!(triple, 64);
+        assert_eq!(uw, 64);
+        assert_eq!(uv, 64);
+        assert!(grouped > 0 && grouped % cfg.group_size == 0);
     }
 
     #[test]
@@ -777,7 +753,7 @@ mod tests {
         let nd = generate(&c, &lex).expect("generate");
         let grouped: Vec<&Needle> = nd.iter().filter(|x| x.group.is_some()).collect();
         assert!(!grouped.is_empty(), "expected declared interference groups");
-        // siblings share their first word and are compounds
+        // siblings share their first common word; every key is word-word-key
         for gid in 0..3 {
             let fam: Vec<&Needle> = grouped.iter().cloned().filter(|x| x.group == Some(gid)).collect();
             if fam.is_empty() {

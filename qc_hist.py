@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """qc_hist — box-drawn histogram of MISSED needles across the tested span.
 
-Used by test_needles.py; standalone demo:  python3 qc_hist.py --demo
+Used by the needle harness; standalone demo:  python3 qc_hist.py --demo
 
 Layout rules (each forced by a real terminal failure):
   * NO braille: font fallback gave empty U+2800 and filled cells different
@@ -178,7 +178,7 @@ def main():
     for b in range(BINS):
         rate = 0.02 + (0.55 * max(0, b - 52) / 12.0)     # tail-collapse demo
         misses.append(sum(1 for _ in range(FULL) if rng.random() < rate))
-    print(render(misses, a.ctx, model="ds4f-gb10", seed=a.seed,
+    print(render(misses, a.ctx, model="served-model", seed=a.seed,
                  elapsed_s=2412 if a.demo else None))
 
 

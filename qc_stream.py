@@ -123,7 +123,7 @@ def stream_chat(base_url, api_key, model, messages, max_tokens=32768,
             raise
         # An empty read is NOT necessarily end-of-stream: a chunked body that is
         # merely idle (engine buffering a long reply) yields b'' here too. Breaking
-        # on it discarded ~99% of a 131,072-token reply on 2026-12-10 (glm53f-2bpw
+        # on it discarded ~99% of a 131,072-token reply on 2026-12-10 (a long-context
         # needle gate), so tolerate a few and only stop on real completion signals.
         if not raw:
             empty_reads += 1

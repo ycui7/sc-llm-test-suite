@@ -18,7 +18,7 @@ CONC_MIN_RATIO x aggregate tg at c1, else the endpoint is claimed to have
 no real concurrency: the bench is aborted early and the test FAILS.
 
 Usage:
-  python3 test_speed.py --model ds4f-gb10 [--pp 2048] [--tg 512]
+  python3 test_speed.py --model <served-model-id> [--pp 2048] [--tg 512]
                         [--runs 3] [--concurrency 1 2 4]
 """
 import argparse
@@ -48,7 +48,7 @@ def run_benchy(args, tmp_json, concurrency):
         return None
     # benchy appends /chat/completions to base-url verbatim; vLLM's Rust
     # frontend serves ONLY /v1-prefixed routes (Python frontends also served
-    # un-prefixed). Normalize so warmup does not 404. (2026-12-04 qwen4 lane)
+    # un-prefixed). Normalize so warmup does not 404. (2026-12-04 lane)
     benchy_base = args.base_url.rstrip("/")
     if not benchy_base.endswith("/v1"):
         benchy_base += "/v1"
@@ -70,11 +70,11 @@ def run_benchy(args, tmp_json, concurrency):
         cmd += ["--tokenizer", tok]
     # Fleet standing rule (user 2026-11-27): bench tg on a CODE corpus, not
     # llama-benchy's default Sherlock Holmes prose. Spec-decode acceptance on
-    # prose/synthetic prompts understates code/JSON speed (glm53f-exl3: benchy
-    # tg c1 32.6 vs kit code number 56.6 on the same engine). Corpus built +
-    # served by ~/workspace/bench-corpus (unit bench-corpus-server.service).
+    # prose/synthetic prompts understates code/JSON speed (measured on one lane:
+    # benchy tg c1 32.6 vs code-corpus number 56.6 on the same engine). Serve
+    # the code corpus locally and point QC_BENCHY_BOOK_URL at it.
     book = os.environ.get("QC_BENCHY_BOOK_URL",
-                          "http://msi-b850p.tail689390.ts.net:8078/code-corpus.txt")
+                          "http://127.0.0.1:8078/code-corpus.txt")
     if book:
         cmd += ["--book-url", book]
     print("running: " + " ".join(cmd), flush=True)

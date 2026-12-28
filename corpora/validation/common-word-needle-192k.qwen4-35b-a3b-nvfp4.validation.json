@@ -1,0 +1,30 @@
+{
+  "test": "common-word-needle-192k",
+  "length": "192K",
+  "corpus_file": "corpus-2048-common-key-192k.json",
+  "corpus_sha256": "2fdac7f69907738a4b46ac8bffec549e4ecc088cbbd041c82790a3bd531c103b",
+  "target_prompt_tokens": 192000,
+  "tokenizer_model": "qwen4-35b-a3b-nvfp4",
+  "tokenize_url": "http://<host>:8000/tokenize",
+  "llm_requests_sent": 0,
+  "body_chars": 961296,
+  "prompt_tokens": 191466,
+  "calibration_iters": 3,
+  "tol_frac": 0.005,
+  "hay_chars": 807642,
+  "placement": {
+    "first": 0.002376052756047853,
+    "last": 0.999904660728392,
+    "gap_mean": 0.0004873124611491667,
+    "gap_max": 0.017521377045770226,
+    "gap_min": 8.914840981522065e-05
+  },
+  "document_sha256": "d38dfe7cc8c4580ff17d825fe0928589df5bd6d13509abc4a822a31f65eb1b37",
+  "document_chars": 807948,
+  "needle_guard_verified": true,
+  "prove_verdict": "CORPUS_UNAMBIGUOUS",
+  "prove_rc": 0,
+  "prove_checks_passed": 13,
+  "prove_checks_failed": 0,
+  "ok": true
+}

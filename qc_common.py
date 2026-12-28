@@ -1,7 +1,7 @@
 """Shared helpers for the sc-llm-test-suite qualification scripts.
 
 Zero third-party dependencies (stdlib only) so the suite runs on any box
-with python3. Talks to any OpenAI-compatible endpoint (Bifrost, vLLM,
+with python3. Talks to any OpenAI-compatible endpoint (gateway, vLLM,
 sglang, llama-server).
 """
 import argparse
@@ -13,9 +13,9 @@ import urllib.error
 import urllib.request
 
 # Defaults follow the standing conventions:
-#  - all AI traffic goes through the fleet Bifrost gateway (retired proxy
-#    names: LiteLLM 2026-09-25). The gateway URL is deliberately NOT
-#    committed: supply it via env QC_BASE_URL or --base-url.
+#  - all AI traffic goes through the fleet gateway. The gateway URL is
+#    deliberately NOT committed: supply it via env QC_BASE_URL or
+#    --base-url.
 #  - probes ALWAYS use a large max_tokens: thinking models empty their
 #    content field when the budget is eaten by reasoning (4K hard floor,
 #    32768 default).
@@ -94,8 +94,57 @@ def http_json(base_url, path, api_key=None, payload=None, timeout=30.0):
         return json.loads(resp.read().decode())
 
 
+def tokenize_count(base_url, model, text, timeout=120.0, api_key=None):
+    """Exact prompt-token count from the engine tokenizer.
+
+    Honors QC_TOKENIZE_URL (same convention as test_needles_v2.count_tokens):
+    engines like FLARE serve /tokenize at the ROOT (no /v1), so the default
+    openai_base-prefixed path 404s. Token counts still come from the served
+    engine's own tokenizer; chat traffic continues on the base_url.
+    """
+    url = os.environ.get("QC_TOKENIZE_URL") or (openai_base(base_url) + "/tokenize")
+    tok_model = model
+    if os.environ.get("QC_TOKENIZE_URL") and "/" in model:
+        tok_model = model.split("/", 1)[1]
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"model": tok_model, "prompt": text}).encode(),
+        headers=headers,
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode())["count"]
+
+
 def list_models(base_url, api_key, timeout=30.0):
     return [m["id"] for m in http_json(base_url, "/models", api_key, timeout=timeout)["data"]]
+
+
+def sampling_temperature_floor(base_url, api_key, model, timeout=20.0):
+    """Advertised minimum temperature for `model`, or None when unknown.
+
+    FLARE advertises the served sampling range in /v1/models:
+    data[].flare.sampling_ranges.temperature.{min,max}. A min > 0 means a
+    temperature=0 request CANNOT be honored -- the engine samples at >= min.
+    Other engines advertise nothing -> None (unknown, assumed honored).
+    Never raises: an unreachable or differently shaped /models leaves it None.
+    """
+    try:
+        doc = http_json(base_url, "/models", api_key, None, timeout=timeout)
+    except Exception:  # noqa: BLE001 - unknown is a valid answer here
+        return None
+    for m in (doc or {}).get("data") or []:
+        if m.get("id") != model:
+            continue
+        for holder in (m, m.get("flare") or {}):
+            sr = holder.get("sampling_ranges") or {}
+            t = sr.get("temperature") or {}
+            if isinstance(t, dict) and t.get("min") is not None:
+                return float(t["min"])
+        return None
+    return None
 
 
 def resolve_model(base_url, api_key, model, timeout=30.0):

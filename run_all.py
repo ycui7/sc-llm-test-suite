@@ -15,27 +15,33 @@ Order follows the qualification gate:
                     disturb it via a co-tenant) and its T=0 32K-token short
                     prompt doubles as the cheap pp/tg baseline for the heavy
                     arms. It reports pp and tg per repeat like every arm.]
-  6 test_needles    (story-haystack needle retrieval, single inference;
-                    needles uniform to min(2/3 ctx, 512K); 1024 needles if
-                    ctx<=64K else 2048 — spec 2026-10-05)
+  6 needles-v2-common (THE needle test, owner ruling 2026-12-28: the only needle
+                    harness in the suite (test_needles_v2.py), carrying four
+                    jobs: retrieval gate, long-context validation, pp/tg speed
+                    benchmark, KV-cache stress across arms. 2048 common-word
+                    needles, 3 timed
+                    arms at T=1.0 thinking-on; every arm reports pp/tg with raw
+                    timers; the set summary carries per-arm values plus mean
+                    and spread across arms. Corpora vendored in corpora/ with
+                    sha256 pinned in test_needles_v2.NAMED_TESTS.)
   7 test_speed      (pp2048/tg512 @ conc 1,2,4 — run LAST of the default
                     battery, zero interference)
   8 test_table_alignment (INFORMATIONAL: ASCII-table alignment probe;
                     reports the count of misaligned lines, no pass/fail bar,
                     never affects the verdict)
-  [9/10 needles-v2-* — WHEN ENABLED, run after the default battery: two
-                    registered named corpus sets, 3 timed arms each at
-                    T=1.0 thinking-on. Every arm reports pp_tps/tg_tps with
-                    raw timers; the set summary reports per-arm values plus
-                    mean and spread across arms.]
+The needle step runs the harness's effort sweep (one arm at every supported
+reasoning level >= medium; PASS if any level passes) and a concurrency stress
+step (4 simultaneous cold arms; PASS only if all pass). The codeword set
+(codeword-needle-retrieval) is PRESERVED in test_needles_v2.py for
+manual/diagnostic invocation only and NEVER runs in this batch.
 
 Any FAIL = deployment NOT verified. Results JSONs land in --out-dir.
 
-Named corpus tests (require --with-needles-v2; corpora vendored in corpora/
-with sha256 pinned in test_needles_v2.NAMED_TESTS, verified before any call):
-  needles-v2-common    common-word-needle-retrieval  (2048 common words)
-  needles-v2-codeword  codeword-needle-retrieval     (token-stratified codewords,
-                       miss rate by token-length bin + per-position decile table)
+Named corpus tests (corpora vendored in corpora/ with sha256 pinned in
+test_needles_v2.NAMED_TESTS, verified before any call):
+  needles-v2-common    common-word-needle-retrieval  (2048 common words; THE batch gate)
+  needles-v2-codeword  codeword-needle-retrieval     (token-stratified codewords;
+                       manual only -- invoke test_needles_v2.py directly, never run_all)
 Consistency gate (require --with-consistency; ordered BEFORE the needle sets):
   consistency          test_consistency.py           (32768-token prompt +/-3%,
                        3x temp-0 sends, PASS only on byte-hash identity of
@@ -43,9 +49,9 @@ Consistency gate (require --with-consistency; ordered BEFORE the needle sets):
                        quoting the verdict as 'deterministic')
 
 Usage:
-  python3 run_all.py --model ds4f-gb10 --ctx 1048576
-  python3 run_all.py --model ds4f-gb10 --skip speed        # quality only
-  python3 run_all.py --model ds4f-gb10 --with-needles-v2 --with-consistency
+  python3 run_all.py --model <served-model-id> --ctx 1048576
+  python3 run_all.py --model <served-model-id> --skip speed        # quality only
+  python3 run_all.py --model <served-model-id> --with-consistency
 """
 import argparse
 import json
@@ -61,10 +67,25 @@ STEPS_HEAD = [
     ("multiturn", "test_multiturn.py", []),
     ("prefix-cache", "test_prefix_cache.py", []),
 ]
+# THE needle test (owner ruling 2026-12-28): test_needles_v2.py is the suite's
+# only needle harness (old story-haystack runner removed); common-word is the
+# batch gate arm; codeword is preserved in the harness but NEVER runs here.
+NEEDLES_COMMON_STEP = (
+    "needles-v2-common", "test_needles_v2.py",
+    ["--test", "common-word-needle-retrieval", "--out-prefix",
+     "{out_dir}/needles-v2-common", "--ctx", "{ctx}", "--temperature", "1.0",
+     "--pretest", "--vary-prompt", "--timeout", "7200"])
+# Concurrency-mode stress test (owner ruling 2026-12-28): the same needle
+# harness sends 4 cold arms at once; PASS only if every arm passes.
+NEEDLES_CONC_STEP = (
+    "needles-v2-conc", "test_needles_v2.py",
+    ["--test", "common-word-needle-retrieval", "--out-prefix",
+     "{out_dir}/needles-v2-conc", "--ctx", "{ctx}", "--temperature", "1.0",
+     "--concurrency", "4", "--vary-prompt", "--idle-stall-s", "5400",
+     "--timeout", "7200"])
 STEPS_TAIL = [
-    ("needles", "test_needles.py",
-     ["--ctx", "{ctx}", "--timeout", "1800",
-      "--temperature", "1.0", "--reasoning-effort", "medium"]),
+    NEEDLES_COMMON_STEP,
+    NEEDLES_CONC_STEP,
     ("speed", "test_speed.py", []),
     ("table-alignment", "test_table_alignment.py", ["--rounds", "1"]),
 ]
@@ -73,23 +94,8 @@ STEPS_TAIL = [
 # meaning. The corpus sha is verified by the client BEFORE any engine call.
 # Each named set runs 3 timed arms (--repeats 3) at its normal operating
 # condition (T=1.0, thinking on); the per-set summary carries pp/tg per arm
-# plus mean and spread.
-V2_NEEDLE_STEPS = [
-    ("needles-v2-common", "test_needles_v2.py",
-     ["--test", "common-word-needle-retrieval", "--out-prefix",
-      "{out_dir}/needles-v2-common", "--ctx", "{ctx}", "--temperature", "1.0",
-      "--repeats", "3", "--timeout", "7200"]),
-    # --per-line-allow 128 (2026-12-18): the verified-good config for this
-    # corpus is prompt_tokens=264,687 with a completion budget ~258,607 at
-    # ctx 524,288. The default allow (40 -> budget 81,920) let thinking
-    # consume the whole answer in all 3 arms (finish=length, zero content).
-    # 2048 needles x 128 saturates the ctx room so the arm gets the
-    # known-good budget; test_needles_v2's preflight refuses anything smaller.
-    ("needles-v2-codeword", "test_needles_v2.py",
-     ["--test", "codeword-needle-retrieval", "--out-prefix",
-      "{out_dir}/needles-v2-codeword", "--ctx", "{ctx}", "--temperature", "1.0",
-      "--per-line-allow", "128", "--repeats", "3", "--timeout", "7200"]),
-]
+# plus mean and spread. The common-word arm is the default gate (owner ruling
+# 2026-12-28); the codeword set is manual-invoke only, never in this batch.
 CONSISTENCY_STEPS = [
     ("consistency", "test_consistency.py",
      ["--out-prefix", "{out_dir}/consistency", "--max-tokens", "32768",
@@ -98,19 +104,18 @@ CONSISTENCY_STEPS = [
 INFORMATIONAL = {"table-alignment"}  # counted as INFO, never gates the verdict
 
 
-def build_steps(with_needles_v2=False, with_consistency=False):
-    """Ordered step list. The 32K consistency gate runs BEFORE every needle
-    set (legacy and v2) when enabled -- not cosmetic: it needs an idle lane
-    (its client refuses to measure a busy one) and must not be disturbed by
-    long needle arms running first, and its T=0 short-prompt run doubles as
-    the cheap pp/tg baseline the ~250K-token needle arms are compared against.
+def build_steps(with_consistency=False):
+    """Ordered step list. The 32K consistency gate runs BEFORE the needle set
+    when enabled -- not cosmetic: it needs an idle lane (its client refuses to
+    measure a busy one) and must not be disturbed by long needle arms running
+    first, and its T=0 short-prompt run doubles as the cheap pp/tg baseline the
+    ~370K-token needle arm is compared against. The codeword set never runs in
+    this batch (owner ruling 2026-12-28); invoke test_needles_v2.py directly.
     """
     steps = list(STEPS_HEAD)
     if with_consistency:
         steps += CONSISTENCY_STEPS
     steps += list(STEPS_TAIL)
-    if with_needles_v2:
-        steps += V2_NEEDLE_STEPS
     return steps
 
 
@@ -124,11 +129,7 @@ def main():
     p.add_argument("--out-dir", default="results/" + time.strftime("%Y%m%d-%H%M%S"))
     p.add_argument("--skip", nargs="*", default=[],
                    help="step names to skip: " + " ".join(
-                       s[0] for s in build_steps(True, True)))
-    p.add_argument("--with-needles-v2", action="store_true",
-                   help="also run the two registered named corpus tests "
-                        "(common-word-needle-retrieval, codeword-needle-retrieval; "
-                        "sha-verified vendored corpora)")
+                       s[0] for s in build_steps(with_consistency=True)))
     p.add_argument("--with-consistency", action="store_true",
                    help="also run the 32768-token temperature-0 byte-exact consistency gate")
     args = p.parse_args()
@@ -136,7 +137,7 @@ def main():
         sys.exit("no base URL: set QC_BASE_URL or pass --base-url "
                  "(the fleet gateway URL is deliberately not committed)")
 
-    steps = build_steps(with_needles_v2=args.with_needles_v2,
+    steps = build_steps(
                         with_consistency=args.with_consistency)
 
     os.makedirs(args.out_dir, exist_ok=True)

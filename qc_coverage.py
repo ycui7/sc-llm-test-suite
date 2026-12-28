@@ -10,7 +10,7 @@ whole span and every bin came back complete.
 import json, os, re, sys
 
 R = os.path.dirname(os.path.abspath(__file__))
-TAG = sys.argv[1] if len(sys.argv) > 1 else "glm53f_needles_2048"
+TAG = sys.argv[1] if len(sys.argv) > 1 else "needles_2048"
 SPAN = 512000            # rule 3: min(2/3*ctx, 512K)
 BINS = 16
 

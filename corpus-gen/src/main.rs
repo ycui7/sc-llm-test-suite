@@ -4,6 +4,8 @@ use std::process::exit;
 
 use corpus_gen::{common_lexicon, generate, lexicon_stats, prepare_text, stats, to_json, Config, Lex};
 
+mod prove;
+
 fn val(argv: &[String], i: usize, flag: &str) -> String {
     match argv.get(i) {
         Some(s) => s.clone(),
@@ -28,6 +30,29 @@ where
 }
 
 fn main() {
+    // Subcommand: `corpus-gen prove --corpus FILE [--document FILE]` -- ambiguity proof, no generation.
+    let probe: Vec<String> = std::env::args().skip(1).collect();
+    if probe.first().map(|s| s.as_str()) == Some("prove") {
+        let mut corpus: Option<String> = None;
+        let mut doc: Option<String> = None;
+        let mut k = 0usize;
+        while k < probe.len() {
+            match probe[k].as_str() {
+                "--corpus" => corpus = probe.get(k + 1).cloned(),
+                "--document" => doc = probe.get(k + 1).cloned(),
+                _ => {}
+            }
+            k += 1;
+        }
+        match corpus {
+            Some(c) => exit(prove::run(&c, doc.as_deref())),
+            None => {
+                eprintln!("ERROR: prove needs --corpus FILE [--document FILE]");
+                exit(2);
+            }
+        }
+    }
+
     let mut cfg = Config::default();
     let mut books: Vec<String> = Vec::new();
     let mut out: Option<String> = None;
@@ -38,8 +63,6 @@ fn main() {
         match flag {
             "--n" => cfg.n = num(&val(&argv, i + 1, flag), flag),
             "--seed" => cfg.seed = num(&val(&argv, i + 1, flag), flag),
-            "--real-frac" => cfg.real_frac = num(&val(&argv, i + 1, flag), flag),
-            "--compound-frac" => cfg.compound_frac = num(&val(&argv, i + 1, flag), flag),
             "--interference-frac" => cfg.interference_frac = num(&val(&argv, i + 1, flag), flag),
             "--group-size" => cfg.group_size = num(&val(&argv, i + 1, flag), flag),
             "--min-dist" => cfg.min_dist = num(&val(&argv, i + 1, flag), flag),
@@ -54,12 +77,16 @@ fn main() {
             "-h" | "--help" => {
                 println!(
                     "corpus-gen --books FILE [--books FILE ...] --n N --seed S --out FILE\n  \
-                     [--real-frac 0.875] [--compound-frac 0.5] [--interference-frac 0.10]\n  \
-                     [--group-size 3] [--min-dist 3] [--min-len 5] [--max-len 10]\n  \
-                     [--min-word-hits 20] [--max-word-hits 400] [--max-lexicon 6000] [--syllables 2]\n\
-                     Needles are COMMON English words (or two-word combinations of them) for 7/8 of\n  \
-                     the corpus; 1/8 may be invented codewords. Commonness is measured against the\n  \
-                     same books that supply the filler prose. See AGENTS.md."
+                     [--interference-frac 0.10] [--group-size 3] [--min-dist 3]\n  \
+                     [--min-len 5] [--max-len 10] [--min-word-hits 20] [--max-word-hits 400]\n  \
+                     [--max-lexicon 6000] [--syllables 2]\n\
+                     Every needle key is TWO COMMON English words plus a unique KEY token:\n  \
+                     <common_a>-<common_b>-<key>. Single common-word keys are banned (a common word\n  \
+                     recurs in the story prose -> unattributable hits). The key token is globally\n  \
+                     unique, so keys are unique in the needle list and occur exactly once in the\n  \
+                     prompt document (prove with: corpus-gen prove --corpus FILE --document FILE).\n  \
+                     Commonness is measured against the same books that supply the filler prose.\n  \
+                     See AGENTS.md."
                 );
                 exit(0);
             }
@@ -131,23 +158,18 @@ fn main() {
         None => print!("{json}"),
     }
 
-    let (real, inv, comp, grouped, uv) = stats(&needles);
+    let (total, triple, grouped, uw, uv) = stats(&needles);
     let groups = needles.iter().filter_map(|x| x.group).max().map_or(0, |m| m + 1);
     let (min_hits, max_hits) = needles
         .iter()
-        .filter(|x| x.kind != "invented")
-        .map(|x| x.hits_a)
+        .map(|x| x.hits_a.min(x.hits_b))
         .fold((usize::MAX, 0usize), |(mn, mx), h| (mn.min(h), mx.max(h)));
     println!(
-        "corpus-gen: books={} ({} B) lexicon={} | n={} real={} invented={} compounds={} singles={} grouped={} groups={} unique_values={}",
-        books.len(), total_bytes, lex.len(), needles.len(), real, inv, comp,
-        needles.iter().filter(|x| x.kind == "word").count(), grouped, groups, uv
+        "corpus-gen: books={} ({} B) lexicon={} | n={} two-word-key={} grouped={} groups={} unique_words={} unique_values={}",
+        books.len(), total_bytes, lex.len(), total, triple, grouped, groups, uw, uv
     );
     println!(
-        "  ratio real/invented = {:.4} / {:.4} (requested {:.4}) | needle word-frequency band: {}..{} occurrences",
-        real as f64 / needles.len() as f64,
-        inv as f64 / needles.len() as f64,
-        cfg.real_frac,
+        "  key format = two-common-word+key | needle common-word frequency band (min element): {}..{} occurrences",
         if min_hits == usize::MAX { 0 } else { min_hits },
         max_hits
     );

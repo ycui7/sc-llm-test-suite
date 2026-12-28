@@ -1,63 +1,63 @@
 # corpus-gen — needle corpus for the long-context verbatim gate
 
-Deterministic generator for the needle corpus consumed by `../test_needles.py`.
+Deterministic generator for the needle corpus consumed by `../test_needles_v2.py` (the only
+needle harness). The soundness guard that runs before any prompt is sent lives at
+`../needle_guard.py` (tests in `../tests/test_needle_guard.py`).
 
 ## Why this package exists
 
 The legacy generator (`test_needles.py::gen_needles`) built codewords from index arithmetic
-(`base[i%39]-tag(i/39)-suff[i%5]`) and embedded item `i` at a position monotonic in `i`. Measured on
-the DeepSeek-V4.1-Flash lane, 2026-12-16:
+(`base[i%39]-tag(i/39)-suff[i%5]`) and embedded item `i` at a position monotonic in `i`, so each
+"family" was a contiguous block of the document (measured 2026-12-16 on a serving lane:
+family 'a' = 39 items in ranks 0.000..0.019). Every observed failure clustered inside exactly one
+family — precisely what a *localised* KV/cache defect looks like when families are contiguous.
+The test could not separate a spatial defect from a family artefact. Separately, the `word: 12345`
+grammar matched the model's reasoning prose (`numbers: 93810`, `Archive: 44438`), manufacturing
+false "fabricated codeword" counts.
 
-```
-family 'a': 39 items, document span 0.000..0.019   (contiguous)
-family 'b': 39 items, document span 0.019..0.038   (contiguous)
-→ 53 families, each a solid block of the archive
-```
+## Corpus rules (owner directives, 2026-12-16 + 2026-12-28)
 
-Every failure clustered inside exactly **one** family — precisely what a *localised* KV/cache defect
-looks like when families are contiguous. The test could not separate a spatial defect from a family
-artefact. Separately, the `word: 12345` grammar matched the model's reasoning prose (`numbers:
-93810`, `Archive: 44438`) and manufactured false "fabricated codeword" counts.
+* **Every needle key is TWO COMMON English words plus a unique KEY token:
+  `<common_a>-<common_b>-<key>`.** Single common-word keys are BANNED: a common word (e.g.
+  `beauty`) recurs in the story prose, so a "hit" cannot be attributed to the archive entry
+  (incorrect hits).
+* The key token is a 2-syllable nonce and is **globally unique** across the corpus (one key token
+  in exactly one needle). The two common words are distinct and their pair is unique.
+* **Commonness is measured against the filler books themselves**: a word must occur at least
+  `min_word_hits` times (ordinary) and at most `max_word_hits` times (not a stopword, not buried in
+  hundreds of distractors). Proper nouns are excluded (lowercase surface >= capitalized surface).
+* Interference is **declared and counted**: sibling triples share their first common word
+  (`harbour-stone-<key1>`, `harbour-cedar-<key2>`, `harbour-ridge-<key3>`) — controlled near-twins.
+  Siblings are exempt from `min_dist`; isolated items are not.
+* Placement is a seeded permutation, so document position is decorrelated from item index and group.
+* Answer contract: `<word> => <value>`. Values are unique random 5-digit numbers.
+* **Prompt uniqueness (enforced deterministically)**: every needle key occurs EXACTLY ONCE as a
+  whole key token in the prompt document actually sent. Checked by
+  `corpus-gen prove --corpus FILE --document FILE` (check `keys_once_in_document`) and by
+  `needle_guard.py` inside the harness before any request is sent.
 
-## Corpus rules (owner directives, 2026-12-16)
+## Invariants (enforced by `cargo test` and `corpus-gen prove`)
 
-* **7/8 of needles are real English; 1/8 may be invented codewords.**
-* Real needles are **common English words**, or **two-word combinations** of common words — never rare
-  book words. Commonness is measured against the filler books themselves: a word must occur at least
-  `min_word_hits` times (ordinary) and at most `max_word_hits` times (not a stopword, and not so
-  frequent that the archive buries the needle in distractors).
-* **Proper nouns are excluded**: a candidate survives only if its lowercase surface form occurs at
-  least as often as its capitalized form.
-* Interference is **declared and counted**, and is always a compound family whose siblings share their
-  first word (`harbour-stone`, `harbour-cedar`, `harbour-ridge`) — controlled near-twins built only
-  from common words. Interference siblings are deliberately confusable, so they are exempt from
-  `min_dist`; isolated items are not, so accidental twins cannot be mistaken for declared interference.
-* Placement is a seeded permutation, so document position is decorrelated from item index and from
-  group.
-* Answer contract: `<word> => <value>` — the delimiter cannot occur in prose.
-* Inherited from the 2026-10-05 spec: real prose filler, unique random 5-digit values, per-needle
-  exact-match grading, pinned seeds.
-
-## Invariants (enforced by `cargo test` / Relax)
-
-1. `real == round(7/8·n)`, `invented == n − real`; both single words and compounds occur.
-2. Every real element is in the common lexicon, inside the frequency band, and not a proper noun.
-3. All words unique; all values unique 5-digit; isolated pairs at Levenshtein ≥ `min_dist`.
-4. Same seed ⇒ identical corpus; ranks form a bijection; `pos` falls inside its rank bucket.
-5. Interference siblings share their first word, are never adjacent in the document, and the grouped
-   class is spread across the archive like everything else (regression test for the legacy confound).
-6. Stopword-frequency and rare words are rejected by the band; an undersized lexicon or an impossible
-   distance constraint fails loudly — filters are never silently relaxed.
+1. Every key has exactly 3 hyphen parts and `kind == "two-word-key"`; no single common-word keys.
+2. First two parts are in the common lexicon (frequency band, not proper nouns) and differ.
+3. All full keys unique; all key tokens unique; no key is a substring of another; all values unique
+   5-digit; isolated pairs at Levenshtein >= `min_dist`.
+4. `prove --corpus --document`: word shape, 3 parts, unique key tokens, unique words/values, no
+   containment, sentence non-swallow, and every key raw-occurs exactly once in the document.
+5. Same seed => identical corpus; ranks form a bijection; `pos` falls inside its rank bucket.
+6. Interference siblings share their first word, are never adjacent in the document, and the
+   grouped class is spread across the archive.
+7. Undersized lexicon or impossible distance constraint fails loudly — filters never silently relax.
 
 ## Run it (dev loop = Relax, per standing directive)
 
 ```sh
-RELAX=/home/ycui/workspace/relax/target/release/relax
-cd /home/ycui/workspace/sc-llm-test-suite/corpus-gen
+RELAX=${RELAX:-relax}   # path to the Relax JIT binary
+cd corpus-gen
 $RELAX test corpus-gen
 $RELAX run corpus-gen -- --books ../corpus/moby_dick.txt --books ../corpus/great_expectations.txt \
     --books ../corpus/pride_and_prejudice.txt --books ../corpus/sherlock_holmes.txt \
-    --n 2048 --seed 42 --out /tmp/corpus-2048-common-s42.json
+    --n 2048 --seed 42 --out ../corpora/corpus-2048-common-key-s42.json
 ```
 
 Ship with rustc, never with JIT artefacts:
@@ -67,11 +67,28 @@ export PATH=$HOME/.cargo/bin:$PATH
 cargo test && cargo build --release
 ```
 
+## Proof + guard workflow (before sending a needle test to a model)
+
+```sh
+cd ..   # repo root
+# 1. build + dump the exact prompt document (engine-free)
+python3 test_needles_v2.py --test common-word-needle-retrieval --model m --out-prefix /tmp/x \
+    --dump-document /tmp/prompt.document --dry-run
+# 2. deterministic prompt proof (all checks incl. keys_once_in_document)
+corpus-gen/target/release/corpus-gen prove --corpus corpora/corpus-2048-common-key-s42.json \
+    --document /tmp/prompt.document
+# 3. needle guard (every needle retrieved from corpus+prompt; missing/duplicate captured)
+python3 needle_guard.py --corpus corpora/corpus-2048-common-key-s42.json --document /tmp/prompt.document
+```
+
+The harness runs `needle_guard.guard()` itself on the built prompt and refuses (exit 10, no request
+sent) on any failure: duplicate keys, key containment, keys occurring != 1 time in the prompt,
+or any corpus needle missing/extra in the deterministic extraction.
+
 ## Conventions
 
 * Std-only, no crates.io dependencies: must run on cluster nodes and inside the JIT with no network.
 * Determinism requires sorted iteration wherever a `HashMap` is walked; never emit HashMap order.
 * `sha256sum` the corpus file into the qualification record so arms are comparable.
-* Tuning knobs are explicit: `--min-word-hits`, `--max-word-hits`, `--max-lexicon`, `--compound-frac`,
-  `--interference-frac`, `--min-dist`. If a run fails, report the error and decide — do not weaken a
-  filter to make it pass.
+* Tuning knobs are explicit: `--min-word-hits`, `--max-word-hits`, `--max-lexicon`, `--interference-frac`,
+  `--min-dist`, `--syllables`. If a run fails, report the error and decide — do not weaken a filter.

@@ -36,12 +36,12 @@ Followed ub-mode (Make it Work → Make it Right → Practice).
    Flags: --rows/--columns/--rounds/--seed (pinned seed → reproducible).
 9. 08:30 Wired into run_all.py as step 7 with INFORMATIONAL set: verdict shows
    INFO and never gates VERIFIED. README table row 7 added.
-10. 08:31 Live end-to-end probe through the fleet Bifrost gateway on
-    gx10/qwen38fn-fp4-qad, 2 rounds, seed 7 — result appended below.
+10. 08:31 Live end-to-end probe through the fleet gateway on a live lane,
+    2 rounds, seed 7 — result appended below.
 
 ## End-to-end result
 
-Live through the fleet Bifrost gateway, model gx10/qwen38fn-fp4-qad,
+Live through the fleet gateway, model <served-id>,
 --rounds 2 --seed 7 (JSON: scratch/table-align-e2e.json):
 
 - round 0: 6 cols, widths [31,7,15,48,10,14], 9 data rows, 0 duplicate
@@ -52,7 +52,7 @@ Live through the fleet Bifrost gateway, model gx10/qwen38fn-fp4-qad,
 
 run_all.py integration (endpoint + table-alignment, rest skipped):
 verdict shows `table-alignment INFO`, model still VERIFIED, exit 0.
-- 2026-11-06: added --reasoning-effort to test_needles.py. Repro: 2048-needle run on gx10/glm-5.3-exl3 stalled at 0/2048 (no SSE chunk >300s; engine thinks silently, ignores chat_template_kwargs). Fix evidence: re-run recall 2048/2048, 0 dup, single inference, 787s (results/glm53-exl3-1106_0910 + run proc_d76dbe882575).
+- 2026-11-06: added --reasoning-effort to test_needles.py. Repro: 2048-needle run on a long-context lane stalled at 0/2048 (no SSE chunk >300s; engine thinks silently, ignores chat_template_kwargs). Fix evidence: re-run recall 2048/2048, 0 dup, single inference, 787s (evidence kept in the run log).
 
 # Action log — config hygiene + docs/code sync (2026-11-26)
 
@@ -81,8 +81,8 @@ Followed ub-mode (Make it Work -> Make it Right -> Practice).
 # Action log — named corpus tests, consistency gate, temperature-forwarding regression (2026-12-17)
 
 Followed ub-mode (Make it Work -> Make it Right -> Practice). Fixture tests
-only; no GPU, no container touched; corpora scp'd read-only from the gx10
-head into `corpora/`.
+only; no GPU, no container touched; corpora copied read-only from a serving head
+node into `corpora/`.
 
 1. Read README/LOG/qc_common/test_needles_v2/run_all/tests to match house
    style before writing anything.
@@ -215,8 +215,7 @@ be quoted without proving the artifact exists.
    scrubbed api_key=None / "Bearer " literals into *** in written files;
    repaired by byte-level surgery (grep -c '\*\*\*' over every touched file
    is part of the commit gate now, alongside the secret scan).
-10. Live run on ds41f-micachi-2bpw-qual (TP=2, ctx 524288) via tailnet tunnel
-    to the head's :8000 — probe first (priority), then consistency x3 T=0,
+10. Live run on a TP=2 lane (ctx 524288) via a tunnel to the head's :8000 — probe first (priority), then consistency x3 T=0,
     then the two needle sets x3 arms T=1.0 thinking-on; per-arm idle proof
     before/after; results under results/live-* (gitignored). Findings are
     reported to the owner, not asserted here.
@@ -261,3 +260,30 @@ the corrected probe leg run against the live lane.
    with PRECHECK_CALIBRATION_DRIFT and ZERO chat requests; drift-ack proceeds
    with a loud NOT-qualification-comparable WARN; common-word stays unpinned;
    --seed pinned-across-sends and omitted-by-default both proven on the wire.
+
+
+## 2026-12-28 — needle key guard: two common words + unique key
+
+Owner ruling: single common-English-word needle keys are invalid (they recur in
+the story prose -> unattributable "incorrect hits"). Every needle key is now
+`<common_a>-<common_b>-<key>` (two common words + globally unique nonce key).
+
+* corpus-gen: generate() emits only two-word+key needles (kind `two-word-key`),
+  unique pairs, unique key tokens, same seeded permutation/interference design;
+  stats/to_json/help updated; `prove` adds key_three_parts, key_tokens_unique,
+  keys_once_in_document (raw key occurrence == 1 in the prompt document).
+* corpora/corpus-2048-common-key-s42.json: regenerated n=2048 seed 42,
+  sha256 925dff1af8cccfd7c3788ec41ebddeacb170ae38d9d170431a84951a16c135e6;
+  NAMED_TESTS["common-word-needle-retrieval"] points at it.
+* needle_guard.py: deterministic pre-send guard — (1) keys unique in needle
+  list, no containment; (2) EVERY corpus needle extracted from the prompt text
+  (archive sentence form), exact values, exactly n, no missing/extra/dups;
+  (3) every key occurs exactly once as a whole token in the prompt. CLI
+  `--corpus FILE --document FILE [--list-needles] [--json]`.
+* test_needles_v2.py runs needle_guard.guard() after building the prompt and
+  REFUSES (exit 10, no request sent) on any failure; prints `NEEDLE-GUARD: ...`.
+* tests/test_needle_guard.py: clean PASS; missing-needle injection (prompt and
+  corpus-list), duplicate-needle injection (prompt and list), prose collision,
+  key containment, CLI exit codes, vendored triple-key corpus PASS.
+* prove on new corpus + dumped prompt: all checks PASS,
+  KEYS_ONCE_IN_DOCUMENT total_occurrences=2048 == n, VERDICT CORPUS_UNAMBIGUOUS.

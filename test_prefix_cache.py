@@ -10,7 +10,7 @@ Design (ungamable + no false fails):
     usage.prompt_tokens_details.cached_tokens, req2 must show >= 50%
     of prompt_tokens cached AND req1 must NOT already be "fully cached"
     (proves the nonce cold-start and that the counter isn't fabricated).
-    If details is null/absent (some vLLM parsers do this — DS4F,
+    If details is null/absent (some vLLM parsers do this —
     2026-10 note), the counter gate is skipped and the TTFT delta
     carries the verdict (INFO line records the gap).
   - engines with NO prefix cache: TTFT does not drop => FAIL.

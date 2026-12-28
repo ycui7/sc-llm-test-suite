@@ -236,5 +236,169 @@ class TestScriptAgainstFakeEndpoint(unittest.TestCase):
             self.ep.close()
 
 
+class TestBudgetEscalation(unittest.TestCase):
+    """Harness must fit the model under test: a thinking model that spends the
+    whole 32768-token budget in reasoning returns empty content ('vacuous match')
+    -- the script then retries the identical prompt at a doubled budget, bounded,
+    and proves the final attempt's artifacts."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, extra=()):
+        cmd = [sys.executable, str(ROOT / "test_consistency.py"),
+               "--base-url", self.ep.base_url, "--model", "fake-model",
+               "--out-prefix", str(Path(self.tmp.name) / "cons"),
+               "--target-tokens", "2048", "--max-tokens", "32768",
+               "--no-idle-gate",
+               "--save-result", str(Path(self.tmp.name) / "result.json")] + list(extra)
+        env = dict(os.environ)
+        env.pop("QC_API_KEY", None)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+                              cwd=str(ROOT), env=env)
+
+    @staticmethod
+    def _thinking_model(min_good_budget):
+        def responder(body, i):
+            mt = body.get("max_tokens", 0)
+            if mt < min_good_budget:
+                return {"choices": [{"message": {"content": "",
+                                                 "reasoning_content": "thinking " * 200},
+                                     "finish_reason": "length"}],
+                        "usage": {"prompt_tokens": 10, "completion_tokens": mt,
+                                  "completion_tokens_details": {"reasoning_tokens": mt}}}
+            return {"choices": [{"message": {"content": "THE ANSWER\n1: w\n2: x",
+                                             "reasoning_content": "thinking"},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 20}}
+        return responder
+
+    def test_vacuous_budget_overflow_escalates_and_passes(self):
+        self.ep = FakeEndpoint(responder=self._thinking_model(65536))
+        try:
+            rc = self._run()
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            result = json.loads((Path(self.tmp.name) / "result.json").read_text())
+            self.assertEqual(result["verdict"], "PASS")
+            self.assertEqual(result["max_tokens"], 65536)
+            self.assertEqual(len(result["attempts"]), 2)
+            self.assertEqual([a["max_tokens"] for a in result["attempts"]], [32768, 65536])
+            self.assertEqual(result["attempts"][0]["verdict"], "FAIL")
+            self.assertEqual(result["attempts"][1]["verdict"], "PASS")
+            # the first attempt's text is retained under a budget-marked name
+            self.assertIn("thinking",
+                          (Path(self.tmp.name) / "cons.budget32768.repeat0.reasoning.txt").read_text())
+            # canonical artifacts belong to the final (passing) attempt
+            self.assertIn("THE ANSWER",
+                          (Path(self.tmp.name) / "cons.repeat0.content.txt").read_text())
+            # every request carried the same prompt/seed -- only max_tokens moved
+            bodies = self.ep.chat_bodies()
+            self.assertEqual(len(bodies), 6)
+            self.assertEqual({b["max_tokens"] for b in bodies[:3]}, {32768})
+            self.assertEqual({b["max_tokens"] for b in bodies[3:]}, {65536})
+        finally:
+            self.ep.close()
+
+    def test_escalation_capped_and_reported_when_still_vacuous(self):
+        self.ep = FakeEndpoint(responder=self._thinking_model(10**9))  # never answers
+        try:
+            rc = self._run(["--escalate-cap", "65536"])
+            self.assertNotEqual(rc.returncode, 0)
+            result = json.loads((Path(self.tmp.name) / "result.json").read_text())
+            self.assertEqual(result["verdict"], "FAIL")
+            self.assertEqual([a["max_tokens"] for a in result["attempts"]], [32768, 65536])
+            self.assertIn("empty", result["reason"].lower())
+        finally:
+            self.ep.close()
+
+    def test_off_switch_keeps_single_attempt(self):
+        self.ep = FakeEndpoint(responder=self._thinking_model(65536))
+        try:
+            rc = self._run(["--no-budget-escalate"])
+            self.assertNotEqual(rc.returncode, 0)
+            result = json.loads((Path(self.tmp.name) / "result.json").read_text())
+            self.assertEqual([a["max_tokens"] for a in result["attempts"]], [32768])
+            self.assertEqual(len(self.ep.chat_bodies()), 3)
+        finally:
+            self.ep.close()
+
+
+class TestTemperatureHonor(unittest.TestCase):
+    """The consistency gate auto-sets temperature=0. When the engine advertises
+    a temperature floor > 0 (FLARE sampling_ranges, e.g. min 0.7), temperature=0
+    CANNOT be honored: the script must FLAG it up front and send no chat
+    requests rather than reporting a plain FAIL/PASS on sampled output."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, extra=()):
+        cmd = [sys.executable, str(ROOT / "test_consistency.py"),
+               "--base-url", self.ep.base_url, "--model", "fake-model",
+               "--out-prefix", str(Path(self.tmp.name) / "cons"),
+               "--target-tokens", "2048", "--no-idle-gate",
+               "--save-result", str(Path(self.tmp.name) / "result.json")] + list(extra)
+        env = dict(os.environ)
+        env.pop("QC_API_KEY", None)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                              cwd=str(ROOT), env=env)
+
+    def test_engine_temperature_floor_flags_and_sends_nothing(self):
+        models = [{"id": "fake-model",
+                   "flare": {"sampling_ranges": {"temperature": {"min": 0.7, "max": 1.0}}}}]
+        self.ep = FakeEndpoint(responder=varying_reply(lambda i: ("ok\n", "r", None)),
+                               models=models)
+        try:
+            rc = self._run()
+            self.assertNotEqual(rc.returncode, 0)
+            out = rc.stdout + rc.stderr
+            self.assertIn("FLAG", out)
+            self.assertIn("temperature", out.lower())
+            self.assertEqual(self.ep.chat_bodies(), [])       # nothing sampled
+            result = json.loads((Path(self.tmp.name) / "result.json").read_text())
+            self.assertEqual(result["verdict"], "FAIL")
+            self.assertTrue(result["flagged"])
+            self.assertEqual(result["engine_temperature_min"], 0.7)
+            self.assertFalse(result["temperature_honored"])
+            self.assertIn("temperature=0", result["reason"])
+        finally:
+            self.ep.close()
+
+    def test_no_advertised_range_assumes_honored_and_runs(self):
+        self.ep = FakeEndpoint(responder=varying_reply(lambda i: ("THE ANSWER\n", "r", None)),
+                               models=[{"id": "fake-model"}])
+        try:
+            rc = self._run()
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            result = json.loads((Path(self.tmp.name) / "result.json").read_text())
+            self.assertEqual(result["verdict"], "PASS")
+            self.assertTrue(result["temperature_honored"])
+            self.assertIsNone(result["engine_temperature_min"])
+            for b in self.ep.chat_bodies():
+                self.assertEqual(b["temperature"], 0.0)
+        finally:
+            self.ep.close()
+
+    def test_floor_zero_runs_normally(self):
+        models = [{"id": "fake-model",
+                   "flare": {"sampling_ranges": {"temperature": {"min": 0.0, "max": 1.0}}}}]
+        self.ep = FakeEndpoint(responder=varying_reply(lambda i: ("THE ANSWER\n", "r", None)),
+                               models=models)
+        try:
+            rc = self._run()
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            result = json.loads((Path(self.tmp.name) / "result.json").read_text())
+            self.assertTrue(result["temperature_honored"])
+            self.assertEqual(result["engine_temperature_min"], 0.0)
+        finally:
+            self.ep.close()
+
+
 if __name__ == "__main__":
     unittest.main()

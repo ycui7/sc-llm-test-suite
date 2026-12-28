@@ -2,7 +2,7 @@
 
 A rudimentary collection of basic test scripts to qualify a local model
 serving. Zero third-party dependencies (Python 3 stdlib only); talks to any
-OpenAI-compatible endpoint (Bifrost, vLLM, sglang, llama-server).
+OpenAI-compatible endpoint (vLLM, sglang, llama-server, or a gateway).
 
 ## Qualification routine
 
@@ -86,15 +86,16 @@ an exact per-request seed (the script pins seed=42 unless `--no-seed`).
 | `qc_hist.py` | box-drawn missed-needles histogram (spec: `REQUIREMENTS_histogram.md`); `--demo` for the synthetic render |
 | `qc_stream.py` | streaming chat helper with ttft/pp/tg telemetry + SSE idle-stall watchdog |
 | `battery_glm53_exl3.sh` | example full battery for one lane (all traffic via the gateway, zero interference); key read from `~/.config/qc/apikey`, gateway from `QC_BASE_URL` |
+| `battery_glm53f_exl3_tf.sh` / `battery_glm53f_variant.sh` | example full batteries for other lanes; node addresses and model ids come from env |
 | `test_smoke.sh` | minimal bash ping (endpoint + PONG) for quick checks |
 
 ## Full run
 
 ```bash
-export QC_BASE_URL=https://<gateway-host>/v1   # fleet Bifrost gateway (not committed)
-python3 run_all.py --model ds4f-gb10 --ctx 1048576
+export QC_BASE_URL=https://<gateway-host>/v1   # fleet gateway (not committed)
+python3 run_all.py --model <served-model-id> --ctx 1048576
 # quality-only (skip the speed bench):
-python3 run_all.py --model ds4f-gb10 --ctx 1048576 --skip speed
+python3 run_all.py --model <served-model-id> --ctx 1048576 --skip speed
 ```
 
 `run_all.py` runs the checks in gate order, writes per-check JSON plus
@@ -104,10 +105,10 @@ passes (`VERIFIED`) — any FAIL means the deployment is NOT verified.
 
 ## House rules baked into these scripts
 
-- ALL AI traffic goes through the fleet Bifrost gateway (the gateway URL is
+- ALL AI traffic goes through the fleet gateway (the gateway URL is
   deliberately not committed here — supply it via `QC_BASE_URL` or
-  `--base-url`; LiteLLM retired 2026-09-25); benchmark the raw engine
-  endpoint only when the raw numbers are what's under test.
+  `--base-url`); benchmark the raw engine endpoint only when the raw numbers
+  are what's under test.
 - Probes run at `max_tokens=32768` (4K hard floor): reasoning models burn the
   budget in thinking and return empty content on tiny caps.
 - API keys live in chmod-600 files (`~/.config/qc/apikey`), never in scripts;
@@ -115,7 +116,8 @@ passes (`VERIFIED`) — any FAIL means the deployment is NOT verified.
 - Needles are random-unique (unique word + unique number, no shared words,
   pinned seed) — ungamable by pattern completion.
 - Bench at the tested depth (needles: min(2/3 ctx, 512K)), cold page cache on
-  the serving node (GB10/gx10 nodes: `drop-caches` immediately before launch),
+  the serving node (`drop-caches` immediately before launch on
+  unified-memory nodes),
   and zero interference during speed runs (launch, wait for exit, then read).
 - A tool-qualification PASS requires the real file round trip (gate 4b), not
   just a schema-valid single call.

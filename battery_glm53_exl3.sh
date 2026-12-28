@@ -1,9 +1,11 @@
 #!/bin/bash
-# GLM-5.3-EXL3 full qualification battery — all traffic via Bifrost, zero interference.
+# Full qualification battery — all traffic via the gateway, zero interference.
 set -u
 cd "$(dirname "$0")"
 KEY="$(cat "$HOME/.config/qc/apikey")"   # house rule: keys live in chmod-600 files, never in scripts
-M="gx10/glm-5.3-exl3"
+M="${QC_MODEL:-glm-5.3-exl3}"
+HEAD_NODE="${QC_NODE_HEAD:-}"
+WORKER_NODE="${QC_NODE_WORKER:-}"
 BASE="${QC_BASE_URL:?gateway /v1 URL is not committed — set QC_BASE_URL}"
 R="$(pwd)/results/glm53-exl3-$(date +%m%d_%H%M)"
 mkdir -p "$R"
@@ -19,8 +21,8 @@ echo "stream exit=$?"; tail -6 "$R/stream.txt"
 
 echo "==== PHASE2 BENCHY (solo) ===="
 ( for i in $(seq 1 90); do
-    ssh -o BatchMode=yes -o ConnectTimeout=5 gx10-f9e3 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; grep MemAvailable /proc/meminfo' >>"$R/gpu-head.log" 2>/dev/null
-    ssh -o BatchMode=yes -o ConnectTimeout=5 gx10-0696 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; grep MemAvailable /proc/meminfo' >>"$R/gpu-worker.log" 2>/dev/null
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "$HEAD_NODE" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; grep MemAvailable /proc/meminfo' >>"$R/gpu-head.log" 2>/dev/null
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "$WORKER_NODE" 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; grep MemAvailable /proc/meminfo' >>"$R/gpu-worker.log" 2>/dev/null
     sleep 10
   done ) &
 SAMPLER=$!
@@ -30,7 +32,7 @@ echo "benchy exit=$?"; grep -E "pp2048|tg512|concurrency|tok/s|Throughput" "$R/b
 kill $SAMPLER 2>/dev/null
 
 echo "==== PHASE3 NEEDLES 2048@262144 (solo) ===="
-python3 test_needles.py --base-url "$BASE" --api-key "$KEY" --model "$M" --ctx 262144 --seed 1234 >"$R/needles.log" 2>&1
+python3 test_needles_v2.py --base-url "$BASE" --api-key "$KEY" --model "$M" --test common-word-needle-retrieval --ctx 262144 --temperature 1.0 --seed 1234 --repeats 3 --timeout 7200 --out-prefix "$R/needles-v2-common" --save-result "$R/needles-v2-common.json" >"$R/needles.log" 2>&1
 echo "needles exit=$?"; tail -12 "$R/needles.log"
 
 echo "==== PHASE4 PREFIX-CACHE TTFT ===="

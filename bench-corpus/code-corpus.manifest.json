@@ -1,0 +1,116 @@
+{
+  "file": "code-corpus.txt",
+  "bytes": 1090961,
+  "sha256": "738f8f459f71030df2260438f4e11d40ecabee2608d535e2c4d29e1b7a2fb571",
+  "expected_sha256": "738f8f459f71030df2260438f4e11d40ecabee2608d535e2c4d29e1b7a2fb571",
+  "sources": [
+    {
+      "source": "https://raw.githubusercontent.com/DaveGamble/cJSON/v1.7.18/cJSON.c",
+      "license": "MIT",
+      "bytes": 78800,
+      "sha256": "75c51de8fa40ac9d7a99319c6330719bd692eb81c0a869265f3d4c682533f9b9"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/DaveGamble/cJSON/v1.7.18/cJSON.h",
+      "license": "MIT",
+      "bytes": 16193,
+      "sha256": "0578cc29132912edbc88f83207a8fc76e5db3db0605497e909a9384ef3cc474b"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/redis/redis/7.2.5/src/sds.c",
+      "license": "BSD-3",
+      "bytes": 49821,
+      "sha256": "f234153cb7247e00d915428e74785132e4f1d9fe3973fef377f6a638fcc86bdb"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/redis/redis/7.2.5/src/dict.c",
+      "license": "BSD-3",
+      "bytes": 61797,
+      "sha256": "81764d1b75a69899ae4ce2cffb344716cb1306002d325644f36d2bfbff08581a"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/redis/redis/7.2.5/src/t_string.c",
+      "license": "BSD-3",
+      "bytes": 34470,
+      "sha256": "9fae89d4f0c7355612fe2e5daa8fa859d4df2d8f419fffa78719b07daac60b9f"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/libuv/libuv/v1.48.0/src/unix/core.c",
+      "license": "MIT/Apache",
+      "bytes": 42648,
+      "sha256": "082c9592fa6edc0a9b0fde42d4f0076a6a5d161935e8099d1afb7d36e00fe0b4"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/libuv/libuv/v1.48.0/src/inet.c",
+      "license": "MIT/Apache",
+      "bytes": 8068,
+      "sha256": "ff244db2646274941af96691e085826fa041adff56326fe28c26ab5610a96e48"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/libuv/libuv/v1.48.0/src/unix/stream.c",
+      "license": "MIT/Apache",
+      "bytes": 41322,
+      "sha256": "c14a96b8297ee6fdc1cd3b34dfcea80d56b4c19af288b66c5904f0293fb42d4a"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/python/cpython/v3.12.7/Lib/argparse.py",
+      "license": "PSF",
+      "bytes": 102268,
+      "sha256": "de868aaccfaa38b3158d48a856d89abb1c9af3a545eb5eb369f6d5e1d09509bf"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/python/cpython/v3.12.7/Lib/json/decoder.py",
+      "license": "PSF",
+      "bytes": 12473,
+      "sha256": "9f02654649816145bc76f8c210a5fe3ba1de142d4d97a1c93105732e747c285b"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/python/cpython/v3.12.7/Lib/functools.py",
+      "license": "PSF",
+      "bytes": 37881,
+      "sha256": "cacab9a2d8c018decc6ddc3e8f255f8511ad6639cd87080e3a9abaa8f20ecad8"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/serde-rs/serde/v1.0.203/serde/src/lib.rs",
+      "license": "MIT",
+      "bytes": 13757,
+      "sha256": "6e8f95df70fe4c797d86d9596dccf3efa547aa322eddffe3f777822eb7fe29bb"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/tokio-rs/tokio/tokio-1.38.0/tokio/src/runtime/scheduler/multi_thread/queue.rs",
+      "license": "MIT",
+      "bytes": 20231,
+      "sha256": "4ffa5f79d9a16b66d473435f549d6d3186580f46faf72a52e2abd8c7f73a894f"
+    },
+    {
+      "source": "vendored/json-schema-2020-12-schema.json",
+      "license": "JSON Schema meta",
+      "bytes": 2452,
+      "sha256": "41da76f5afb7ce062d248f762463a92f7ca47e4e0f905b224ba6afeef91ded0f"
+    },
+    {
+      "source": "vendored/json-schema-2020-12-meta-data.json",
+      "license": "JSON Schema meta",
+      "bytes": 794,
+      "sha256": "c664d438a84d58889c8edecd248ce2f945a4bc0e3b087323b11303dc136abfbe"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/microsoft/vscode/1.90.0/package.json",
+      "license": "MIT",
+      "bytes": 9556,
+      "sha256": "c26e61961214cad41e5d2030c10a00750a277cec73810b753dbcd273f0d9fd63"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/microsoft/TypeScript/v5.5.3/src/compiler/parser.ts",
+      "license": "Apache",
+      "bytes": 535520,
+      "sha256": "1b4657bc4efdecb575f7dbf9cbc1396eb1cde13b3db233e405bd7982cfbbe3ba"
+    },
+    {
+      "source": "https://raw.githubusercontent.com/google/go-cmp/v0.6.0/cmp/compare.go",
+      "license": "BSD-3",
+      "bytes": 22889,
+      "sha256": "aa73956045f7fb4346589e0b35160aa50f5eb20b9529b6f3b98a3e171ccf977b"
+    }
+  ]
+}

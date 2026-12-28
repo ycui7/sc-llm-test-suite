@@ -61,7 +61,7 @@ class NeedlesFixture(unittest.TestCase):
                               cwd=str(ROOT), env=_env())
 
     def _synthetic_corpus(self, n=40):
-        needles = [{"word": f"kw{i}", "value": 10000 + i, "pos": i / float(n),
+        needles = [{"word": f"kw{i:02d}", "value": 10000 + i, "pos": i / float(n),
                     "kind": "word"} for i in range(n)]
         p = Path(self.tmp.name) / "synthetic.json"
         p.write_text(json.dumps({"params": {"fixture": True}, "needles": needles}))
@@ -339,29 +339,57 @@ class TestConsistencyTiming(unittest.TestCase):
 
 
 class TestRunAllOrdering(unittest.TestCase):
-    def test_consistency_runs_before_every_needle_set(self):
-        names = [s[0] for s in run_all.build_steps(True, True)]
+    """Owner rulings 2026-12-28: test_needles_v2.py is the suite's one needle
+    harness; the batch needle gate is the common-word arm at the medium+
+    effort sweep (32K quick pretest first, then the big sweep, PASS if ANY
+    level passes); a concurrency-mode stress step follows; the codeword arm is
+    PRESERVED in the suite but NEVER runs in the run_all batch."""
+
+    def test_consistency_runs_before_the_needle_set(self):
+        names = [s[0] for s in run_all.build_steps(with_consistency=True)]
         c = names.index("consistency")
-        for n in ("needles", "needles-v2-common", "needles-v2-codeword"):
-            self.assertLess(c, names.index(n), f"consistency must precede {n}")
+        self.assertLess(c, names.index("needles-v2-common"))
+        self.assertLess(names.index("needles-v2-common"), names.index("needles-v2-conc"))
         # and it is still after the cheap default gates
         self.assertLess(names.index("prefix-cache"), c)
 
-    def test_flags_control_inclusion(self):
-        self.assertEqual([s[0] for s in run_all.build_steps(False, False)],
+    def test_default_battery_is_the_reference_list(self):
+        self.assertEqual([s[0] for s in run_all.build_steps()],
                          ["endpoint", "coherence", "tool-leak", "multiturn",
-                          "prefix-cache", "needles", "speed", "table-alignment"])
-        self.assertNotIn("consistency", [s[0] for s in run_all.build_steps(True, False)])
-        self.assertNotIn("needles-v2-common", [s[0] for s in run_all.build_steps(False, True)])
+                          "prefix-cache", "needles-v2-common", "needles-v2-conc",
+                          "speed", "table-alignment"])
 
-    def test_v2_steps_are_three_arms_at_operating_condition(self):
-        steps = {s[0]: s[2] for s in run_all.build_steps(True, False)}
-        for name in ("needles-v2-common", "needles-v2-codeword"):
-            argv = steps[name]
-            self.assertIn("--repeats", argv)
-            self.assertEqual(argv[argv.index("--repeats") + 1], "3")
-            self.assertIn("--temperature", argv)
-            self.assertEqual(argv[argv.index("--temperature") + 1], "1.0")
+    def test_codeword_never_runs_in_the_batch(self):
+        for steps in (run_all.build_steps(), run_all.build_steps(with_consistency=True)):
+            names = [s[0] for s in steps]
+            self.assertNotIn("needles-v2-codeword", names)
+            self.assertNotIn("needles", names)        # old v1 runner gone
+            args_blob = " ".join(" ".join(map(str, s[2])) for s in steps)
+            self.assertNotIn("codeword", args_blob)
+
+    def test_codeword_test_is_preserved_in_the_harness(self):
+        import test_needles_v2
+        self.assertIn("codeword-needle-retrieval", test_needles_v2.NAMED_TESTS)
+
+    def test_needle_gate_is_common_word_pretest_plus_effort_sweep(self):
+        common = dict((s[0], s) for s in run_all.build_steps())["needles-v2-common"]
+        self.assertEqual(common[1], "test_needles_v2.py")
+        argv = common[2]
+        self.assertEqual(argv[argv.index("--test") + 1], "common-word-needle-retrieval")
+        self.assertIn("--pretest", argv)              # 32K quick pretest, then the big sweep
+        self.assertNotIn("--effort-sweep", argv)      # --pretest runs the sweep itself
+        self.assertNotIn("--repeats", argv)           # one arm per level
+        self.assertIn("--temperature", argv)
+        self.assertEqual(argv[argv.index("--temperature") + 1], "1.0")
+
+    def test_concurrency_stress_step_runs_the_same_harness(self):
+        conc = dict((s[0], s) for s in run_all.build_steps())["needles-v2-conc"]
+        self.assertEqual(conc[1], "test_needles_v2.py")
+        argv = conc[2]
+        self.assertEqual(argv[argv.index("--test") + 1], "common-word-needle-retrieval")
+        self.assertEqual(argv[argv.index("--concurrency") + 1], "4")
+        self.assertIn("--idle-stall-s", argv)
+        self.assertEqual(argv[argv.index("--temperature") + 1], "1.0")
 
 
 class TestTemperatureProbe(unittest.TestCase):

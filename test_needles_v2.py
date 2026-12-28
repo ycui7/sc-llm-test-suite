@@ -1,10 +1,25 @@
 #!/usr/bin/env python3
-"""Needles v2: corpus-gen needles, arrow answer contract, strict three-class grading.
+"""The needle test: THE one needle harness in the suite (owner ruling 2026-12-28).
 
-Why a separate runner instead of patching test_needles.py in place: the legacy arms (Q1-Q4) are
-graded through `gen_needles` + the `word: 12345` grammar, and their numbers must stay byte-comparable
-while the comparison is still live. This runner keeps the SAME filler provenance (it imports
-`load_story` from test_needles) but changes the three things the new corpus needs:
+It carries four jobs in one pass:
+  1. needle retrieval gate -- corpus-gen needles planted at decorrelated positions,
+     `<word> => <value>` answer contract, strict grading (ABSENT / WRONG-VALUE /
+     FABRICATED / DUPLICATE) by needle class and document decile;
+  2. long-context validation -- preflight refuses prompt+budget > served ctx
+     (PRECHECK_CTX_FIT); every arm records the engine-measured prompt_tokens
+     against ctx, so the summary's long_context block proves the long context
+     was actually served and accepted;
+  3. engine speed benchmark -- every arm is a timed streaming request; pp_tps =
+     prompt_tokens/ttft and tg_tps = completion_tokens/(total-ttft) with raw
+     timers, and the multi-arm summary prints mean/spread across arms;
+  4. KV-cache stress -- `--repeats N` sends N needle prompts back-to-back on the
+     same lane; the kv_cache block records cached_tokens/prompt_tokens per arm
+     (warm vs cold) so cache pressure and warm-replay behavior stay visible
+     (--vary-prompt gives cold-prefill arms).
+
+The story-haystack runner (test_needles.py) was removed 2026-12-28; this file
+is the only needle harness. Filler provenance is unchanged (load_story below).
+The corpus needs three things the legacy harness lacked:
 
   1. needles come from a corpus-gen JSON file (word, value, pos, kind, group), not from index
      arithmetic, and are planted at the corpus's own decorrelated positions;
@@ -49,14 +64,43 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_needles import load_story  # identical filler text preparation as the legacy arms  # noqa: E402
 from qc_common import (build_chat_payload, lane_running_requests,  # noqa: E402
-                       wait_lane_idle, numeric_summary, build_timing, timing_line)
+                       wait_lane_idle, numeric_summary, build_timing, timing_line,
+                       openai_base)
 from qc_stream import stream_chat, StreamStall  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CORPUS_DIR = os.path.join(HERE, "corpus")
+# concatenation order for the story haystack
+CORPUS_FILES = ["pride_and_prejudice.txt", "sherlock_holmes.txt",
+                "great_expectations.txt", "moby_dick.txt"]
+
+
+def load_story(corpus_dir=CORPUS_DIR, files=CORPUS_FILES):
+    """Coherent novel prose as paragraphs. Strips the Gutenberg header/footer;
+    keeps only substantial paragraphs (>=200 chars) so TOC / advertisement
+    cruft never enters the haystack."""
+    paras = []
+    for fn in files:
+        p = os.path.join(corpus_dir, fn)
+        if not os.path.exists(p):
+            raise SystemExit(f"FATAL: corpus file missing: {p} — run fetch_corpus.sh")
+        raw = open(p, encoding="utf-8", errors="replace").read()
+        m = re.search(r"\*\*\*\s*START OF (THIS |THE )?PROJECT GUTENBERG.*", raw)
+        if m:
+            raw = raw[m.end():]
+        m = re.search(r"\*\*\*\s*END OF (THIS |THE )?PROJECT GUTENBERG.*", raw)
+        if m:
+            raw = raw[:m.start()]
+        ps = [x.strip().replace("\n", " ") for x in re.split(r"\n\s*\n", raw)]
+        paras.extend(x for x in ps if len(x) >= 200)
+    total = sum(len(p) for p in paras)
+    print(f"story corpus: {len(paras)} paragraphs, {total} chars "
+          f"(~{int(total/5.0)} tokens est) from {', '.join(files)}", flush=True)
+    return paras
 CORPORA_DIR = os.path.join(HERE, "corpora")
 
 # ---------------------------------------------------------------------------
@@ -77,8 +121,8 @@ CORPORA_DIR = os.path.join(HERE, "corpora")
 # ---------------------------------------------------------------------------
 NAMED_TESTS = {
     "common-word-needle-retrieval": {
-        "corpus": "corpus-2048-common-s42.json",
-        "sha256": "263ba3efe9c3945c44f2f8b9a726d4baff4e9635ea0f482ecb8f104629fb3721",
+        "corpus": "corpus-2048-common-key-s42.json",
+        "sha256": "925dff1af8cccfd7c3788ec41ebddeacb170ae38d9d170431a84951a16c135e6",
         "reports": ["recall", "absent", "fabricated", "duplicates", "position_deciles"],
     },
     "codeword-needle-retrieval": {
@@ -88,6 +132,36 @@ NAMED_TESTS = {
                     "token_length_bins", "position_deciles"],
     },
 }
+
+# ---------------------------------------------------------------------------
+# PROMPT-LENGTH LADDER (owner directive 2026-12-28): the future needle gate is
+# run at 128K, 192K, 256K and 384K prompt tokens to expose the context-length
+# failure point. Each target length has its OWN vendored corpus (fresh seed,
+# disjoint needle words across the ladder) and a target_prompt_tokens pin. The
+# harness calibrates --body-chars against the live tokenizer to hit the target
+# within 0.5% BEFORE any generation request. K = decimal thousand tokens.
+# ---------------------------------------------------------------------------
+LENGTH_LADDER = [
+    ("128k", "common-word-needle-128k", "corpus-2048-common-key-128k.json",
+     "07a55a7ac86cb1897e0e66b28e744f2ca83ea75ed0b58db20c44f55e1a5f1949", 128_000),
+    ("192k", "common-word-needle-192k", "corpus-2048-common-key-192k.json",
+     "2fdac7f69907738a4b46ac8bffec549e4ecc088cbbd041c82790a3bd531c103b", 192_000),
+    ("256k", "common-word-needle-256k", "corpus-2048-common-key-256k.json",
+     "56f6ad898665e7c2b596c7c2042c5f4aa2629374e548338b1be93776398435ea", 256_000),
+    ("384k", "common-word-needle-384k", "corpus-2048-common-key-384k.json",
+     "0e79d9f5a5f9711bf5a6bfe07fd6ca08b7b7452715a4d1414bf6ba66386702bf", 384_000),
+]
+for _label, _name, _file, _sha, _target in LENGTH_LADDER:
+    NAMED_TESTS[_name] = {
+        "corpus": _file,
+        "sha256": _sha,
+        "target_prompt_tokens": _target,
+        "length_label": _label.upper(),
+        "reports": ["recall", "absent", "fabricated", "duplicates", "position_deciles"],
+    }
+LENGTH_TEST_NAMES = [x[1] for x in LENGTH_LADDER]
+
+TARGET_PROMPT_TOL_FRAC = 0.005   # calibration must land within 0.5% of target
 
 TOKEN_ACCOUNTING_TOL = 0.20   # |parsed - usage.completion_tokens| / completion
 
@@ -116,6 +190,15 @@ CALIBRATION_PINS = {
         "min_completion_budget": 258_607,  # known-good budget at prompt 264,687
     },
 }
+# Prompt-length targets are calibrated per live tokenizer, so a named length
+# test needs pinned prompt tokens (1% window) and a full 2048-line thinking
+# budget: per-line-allow 128 -> 262,144 tokens.
+for _label, _name, _file, _sha, _target in LENGTH_LADDER:
+    CALIBRATION_PINS[_name] = {
+        "prompt_tokens": _target,
+        "tol_frac": 0.01,
+        "min_completion_budget": 262_144,
+    }
 
 
 def preflight_guard(test_name, prompt_tokens, budget, ctx, out_margin=1024,
@@ -207,6 +290,14 @@ def resolve_named_test(name):
         raise SystemExit(f"FATAL: vendored corpus missing: {path} "
                          f"(git clone incomplete or corpora/ deleted)")
     return path, t["sha256"], t
+
+
+def check_needle_uniqueness(needles, prompt):
+    """Back-compat wrapper: delegates to needle_guard.guard (the deterministic
+    needle guard: unique list, exact retrieval of every needle from the prompt,
+    and exactly-once whole-token occurrence of every key in the prompt)."""
+    import needle_guard
+    return needle_guard.guard(needles, prompt)
 
 
 def check_token_accounting(parsed_tokens, completion_tokens, tol=TOKEN_ACCOUNTING_TOL):
@@ -333,9 +424,10 @@ def build_haystack(needles, story_paras, body_chars):
             ptr += 1
         if ptr >= len(ordered) or chars >= body_budget:
             break
-        out.append(story_paras[pi % n_paras])
+        para = story_paras[pi % n_paras]         # story cycles when body_chars > one pass
+        out.append(para)
         pi += 1
-        chars += len(story_paras[pi - 1]) + 2   # filler MUST advance the budget, or needles all
+        chars += len(para) + 2                   # filler MUST advance the budget, or needles all
         guard += 1                               # land in the tail remainder (caught in selftest)
         if guard > 4_000_000:
             break
@@ -372,9 +464,21 @@ def count_tokens(base_url, model, text, timeout=120.0, api_key=None):
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = "Bearer " + api_key
+    # QC_TOKENIZE_URL (2026-12-19): engines that serve /tokenize at the ROOT
+    # (FLARE: /tokenize, no /v1) and clients whose gateway does not proxy the
+    # route at all — point the oracle directly at the engine. Token counts
+    # still come from the served engine's own tokenizer (pin fidelity intact);
+    # chat/completion traffic continues to ride the gateway base_url.
+    url = os.environ.get("QC_TOKENIZE_URL",
+                         base_url.rstrip("/") + "/tokenize")
+    tok_model = model
+    if os.environ.get("QC_TOKENIZE_URL") and "/" in model:
+        # gateway 'provider/model' naming is meaningless to the bare engine —
+        # the engine matches its served model name only.
+        tok_model = model.split("/", 1)[1]
     req = urllib.request.Request(
-        base_url.rstrip("/") + "/tokenize",
-        data=json.dumps({"model": model, "prompt": text}).encode(),
+        url,
+        data=json.dumps({"model": tok_model, "prompt": text}).encode(),
         headers=headers,
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -506,8 +610,7 @@ def run_arm(args, prompt, needles, budget, base, arm_i, n_arms):
     payload = build_chat_payload(args.model, messages, temperature=args.temperature,
                                  max_tokens=budget, seed=args.seed,
                                  stream=not args.no_stream)
-    if args.thinking == "off":
-        payload["thinking"] = False
+    apply_think_fields(payload, args.thinking, getattr(args, "reasoning_effort", None))
 
     st = None
     if not args.no_stream:
@@ -515,7 +618,8 @@ def run_arm(args, prompt, needles, budget, base, arm_i, n_arms):
         # not be faked as round-trip time (qc_stream is the proven style).
         try:
             st = stream_chat(args.base_url, args.api_key, args.model, None,
-                             payload=payload, timeout=args.timeout)
+                             payload=payload, timeout=args.timeout,
+                             idle_stall_s=args.idle_stall_s)
         except StreamStall as e:
             p = e.partial
             persist_text(base, p.get("content", ""), p.get("reasoning", ""),
@@ -706,6 +810,531 @@ def run_arm(args, prompt, needles, budget, base, arm_i, n_arms):
     return (0 if g["verdict"] == "PASS" else 1), {"arm": arm_i, "grade": g, "timing": timing}
 
 
+def jobs_summary(records, ctx):
+    """The needle test's other three jobs, derived from the arm records (pure).
+
+    long_context -- engine-measured prompt_tokens per arm against the served
+                    ctx; accepted only when EVERY arm carries a timing block
+                    with prompt_tokens > 0 (a failed/rejected arm can never read
+                    as 'long context validated').
+    speed        -- pp/tg numeric_summary across arms (the same rates the grade
+                    records carry; spread matters on a shared lane).
+    kv_cache     -- per-arm cached_tokens/prompt_tokens classification: warm
+                    (>= 50% of the prompt cached) vs cold, with recall and
+                    finish alongside so warm-replay behavior stays visible.
+    """
+    arms = []
+    prompts, pps, tgs, recalls, verdicts, finishes = [], [], [], [], [], []
+    warm = cold = 0
+    for r in records:
+        t = r.get("timing") or {}
+        g = r.get("grade") or {}
+        pt = t.get("prompt_tokens")
+        ct = t.get("cached_tokens")
+        if pt is None or pt <= 0:
+            pt = None
+        if pt is not None:
+            prompts.append(pt)
+            if t.get("pp_tps") is not None:
+                pps.append(t["pp_tps"])
+            if t.get("tg_tps") is not None:
+                tgs.append(t["tg_tps"])
+        frac = (ct / pt) if (pt and ct is not None) else None
+        is_warm = bool(frac is not None and frac >= 0.5)
+        if pt is not None:
+            warm += 1 if is_warm else 0
+            cold += 0 if is_warm else 1
+        finishes.append(g.get("finish_reason"))
+        recalls.append(g.get("strict_recall"))
+        verdicts.append(g.get("verdict"))
+        arms.append({"arm": r.get("arm"), "prompt_tokens": pt,
+                     "cached_tokens": ct, "cached_fraction": frac,
+                     "warm": is_warm,
+                     "finish_reason": g.get("finish_reason"),
+                     "recall": g.get("strict_recall"),
+                     "verdict": g.get("verdict")})
+    maxpt = max(prompts) if prompts else None
+    accepted = bool(records) and len(prompts) == len(records) and maxpt is not None
+    return {
+        "needle_gate": {"arms_total": len(records),
+                        "arms_passed": sum(1 for v in verdicts if v == "PASS"),
+                        "recalls": recalls, "verdicts": verdicts},
+        "long_context": {"ctx": ctx, "prompt_tokens": prompts,
+                         "max_prompt_tokens": maxpt,
+                         "pct_of_ctx": round(maxpt / ctx * 100.0, 1) if maxpt else None,
+                         "accepted": accepted,
+                         "finish_reasons": finishes},
+        "speed": {"pp_tps": numeric_summary(pps), "tg_tps": numeric_summary(tgs)},
+        "kv_cache": {"warm_arms": warm, "cold_arms": cold, "arms": arms},
+    }
+
+
+def apply_think_fields(payload, thinking, reasoning_effort=None):
+    """Thinking mode + optional reasoning effort on the request body.
+
+    thinking="off" -> payload["thinking"] = False (the engine's own off switch).
+    reasoning_effort set -> forwarded verbatim; the harness does NOT pick a
+    default: FLARE advertises xhigh/high/low/off, other engines differ, and a
+    400 on an unsupported level is reported, never silently remapped.
+    """
+    if thinking == "off":
+        payload["thinking"] = False
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
+    return payload
+
+
+# ---- reasoning-effort sweep + concurrency stress (owner rulings 2026-12-28) ----
+EFFORT_RANK = {"off": 0, "minimal": 1, "low": 1, "medium": 2, "high": 3, "xhigh": 4, "max": 5}
+EFFORT_FLOOR_RANK = 2            # medium: gate arms never run below medium
+EFFORT_FLOOR_NAME = "medium"
+
+
+def effort_rank(level):
+    """Rank on the effort ladder; unknown engine-named levels count as >= medium."""
+    return EFFORT_RANK.get((level or "").strip().lower(), EFFORT_FLOOR_RANK)
+
+
+def parse_supported_efforts(text):
+    """Extract the supported reasoning-effort set from an engine's 400 body.
+
+    Handles FLARE: 'unexpected reasoning effort medium. supported efforts are
+    xhigh, high, low and off.' and other engines: 'reasoning_effort must be
+    ... or low, high, xhigh, or max' / 'must be one of ...'."""
+    if not text:
+        return None
+    # JSON error bodies: parse the message field first, else the trailing JSON
+    # keys (e.g. "param") contaminate the level list ("param" bogus level).
+    try:
+        obj = json.loads(text)
+        if isinstance(obj, dict):
+            err = obj.get("error")
+            msg = (err.get("message") if isinstance(err, dict) else None) or obj.get("message")
+            if isinstance(msg, str) and msg:
+                text = msg
+    except Exception:
+        pass
+    m = re.search(r"supported (?:reasoning )?efforts? (?:are|is)\s+([^\n]+)", text, re.I)
+    if not m:
+        m = re.search(r"reasoning[_ ]effort[^.\n]*?(?:must be one of|must be|allowed[^:]*:)\s*([^\n]+)", text, re.I)
+    if not m:
+        m = re.search(r"reasoning[_ ]effort[^\n]*?one of\s+([^\n]+)", text, re.I)
+    if not m:
+        m = re.search(r"expected one of\s+([^\n]+)", text, re.I)
+    if not m:
+        return None
+    # start at the first letter (skip '(' / quote wrapping) and cut at the
+    # first char that cannot belong to a level list (JSON brace, null byte, ...)
+    raw = m.group(1).strip()
+    start = re.search(r"[A-Za-z]", raw)
+    raw = raw[start.start():] if start else ""
+    seg = re.split(r"[^A-Za-z0-9_,\s'\"]", raw)[0]
+    parts = re.split(r"\s*(?:,|\band\b|\bor\b)\s*", seg)
+    out = []
+    for part in parts:
+        tok = part.strip().strip("'\"`").lower()
+        if tok and re.fullmatch(r"[a-z][a-z0-9_-]*", tok) and tok not in out:
+            out.append(tok)
+    return out or None
+
+
+def find_effort_lists(obj):
+    """Hunt a /v1/models JSON tree for any advertised list of effort levels."""
+    found = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if "effort" in str(k).lower():
+                if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+                    found.append(v)
+                elif isinstance(v, dict):
+                    found.extend(find_effort_lists(v))
+                elif isinstance(v, str):
+                    found.append([v])
+            else:
+                found.extend(find_effort_lists(v))
+    elif isinstance(obj, list):
+        for it in obj:
+            found.extend(find_effort_lists(it))
+    return found
+
+
+def discover_supported_efforts(base_url, api_key, model, timeout=120.0):
+    """Capability-aware discovery: (levels, source); levels None if unknown.
+
+    1) an advertised list with 'effort' in its key anywhere under /v1/models;
+    2) a forced 400 (send reasoning_effort='__probe__') parsed for the engine's
+       own supported-set message. Nothing is assumed per model family."""
+    try:
+        headers = {}
+        if api_key:
+            headers["Authorization"] = "Bearer " + api_key
+        url = openai_base(base_url) + "/models"
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+            models = json.loads(r.read().decode())
+        lists = find_effort_lists(models or {})
+        if lists:
+            return [x.lower() for x in lists[0]], "/v1/models"
+    except Exception:
+        pass
+    hdr = {"Content-Type": "application/json"}
+    if api_key:
+        hdr["Authorization"] = "Bearer " + api_key
+    last_err = None
+    for probe in ("__probe__", "medium"):
+        body = {"model": model, "messages": [{"role": "user", "content": "ok"}],
+                "max_tokens": 16, "temperature": 1.0, "reasoning_effort": probe}
+        req = urllib.request.Request(openai_base(base_url) + "/chat/completions",
+                                     data=json.dumps(body).encode(), headers=hdr)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                json.loads(r.read().decode())
+            return None, f"unknown (engine accepted probe {probe!r} silently)"
+        except urllib.error.HTTPError as e:
+            text = ""
+            try:
+                text = e.read().decode("utf-8", "replace")
+            except Exception:
+                pass
+            levels = parse_supported_efforts(text)
+            if levels:
+                return levels, "error-message"
+            last_err = f"HTTP {e.code} without an effort list (probe {probe!r})"
+        except Exception as e:
+            last_err = f"probe {probe!r} failed: {e}"
+    return None, last_err or "probe failed"
+
+
+def effort_levels_filter(supported, include_subfloor=False):
+    """Split supported levels into (to_run, skipped): floor = medium+ unless
+    --include-subfloor (diagnostic only). Deterministic low->high order."""
+    inc, skip = [], []
+    for lv in supported:
+        if include_subfloor or effort_rank(lv) >= EFFORT_FLOOR_RANK:
+            inc.append(lv)
+        else:
+            skip.append(lv)
+    inc.sort(key=effort_rank)
+    skip.sort(key=effort_rank)
+    return inc, skip
+
+
+PRETEST_TOKENS_DEFAULT = 32000
+PRETEST_LEVEL_ORDER = ["off", "low", "medium", "high", "xhigh", "max"]
+
+
+def needle_line(x):
+    """The exact planted line for one needle (same template as build_haystack)."""
+    return f"The archive entry for {x['word']} carries the number {x['value']}."
+
+
+def build_excerpt(needles, hay, est_full, tok, target_tokens=PRETEST_TOKENS_DEFAULT,
+                  tol_frac=0.02, max_iter=8):
+    """32K quick pretest document: the FIRST ~target_tokens of the main
+    haystack (a literal excerpt of the main needle test), with the ask
+    rendered for exactly the needles whose planted line lies fully inside the
+    excerpt. `tok(text)` is the engine tokenizer count; `est_full` is the
+    already-measured full-prompt token count (used as the first ratio).
+
+    Returns (prompt, subset, prompt_tokens, receipt)."""
+    full_chars = max(1, len(hay))
+    cut = int(full_chars * target_tokens / max(1, est_full))
+    lines = {needle_line(x): x for x in needles}
+    receipt = {"target_tokens": target_tokens, "hay_chars": full_chars, "cut_chars": cut}
+    prompt, subset, ptok = None, [], None
+    for _ in range(max_iter):
+        cut2 = hay.rfind("\n\n", 0, cut)
+        if cut2 < 1000:
+            cut2 = cut
+        prefix = hay[:cut2]
+        subset = [x for x in needles if needle_line(x) in prefix]
+        ask = ASK_TEMPLATE.format(n=len(subset))
+        prompt = prefix + "\n\n" + ask + "\n"
+        ptok = tok(prompt)
+        if not subset:
+            cut = min(full_chars, int(cut * 1.5) + 1000)
+            continue
+        if abs(ptok - target_tokens) <= target_tokens * tol_frac:
+            receipt.update({"cut_chars": cut2, "prompt_tokens": ptok,
+                            "subset_needles": len(subset)})
+            return prompt, subset, ptok, receipt
+        cut = max(1000, min(full_chars, int(cut2 * target_tokens / ptok)))
+    receipt.update({"cut_chars": len(prompt), "prompt_tokens": ptok,
+                    "subset_needles": len(subset), "converged": False})
+    return prompt, subset, ptok, receipt
+
+
+def pretest_level_sequence(supported):
+    """Climb the supported reasoning levels from low to high, restricted to the
+    engine-supported set: off -> low -> medium -> high -> xhigh -> max.
+    No pseudo 'off' level is prepended for engines that do not name 'off': the
+    top-level `thinking` payload field is FLARE-specific (vLLM ignores it, so a
+    pseudo-off arm would silently run the default effort and burn budget)."""
+    seq = []
+    sup = list(supported)
+    for lvl in PRETEST_LEVEL_ORDER:
+        if lvl in sup:
+            seq.append(lvl)
+    for lvl in sup:
+        if lvl not in seq and lvl not in PRETEST_LEVEL_ORDER:
+            seq.append(lvl)
+    return seq
+
+
+def run_pretest_gate(args, prompt, needles, budget, est_full):
+    """32K quick sanity pre-test at concurrency 1, starting from no thinking
+    and climbing the supported reasoning levels until the model retrieves the
+    excerpt's needles. Only on PRETEST PASS does it run the big one (the full
+    effort sweep on the main haystack; PASS if any >= medium level passes).
+    If no level retrieves the 32K excerpt, the big run is skipped."""
+    if args.effort_list:
+        levels = [x.strip().lower() for x in args.effort_list.split(",") if x.strip()]
+        source = "--effort-list"
+    else:
+        levels, source = discover_supported_efforts(args.base_url, args.api_key, args.model)
+    if not levels:
+        print(f"PRETEST-FATAL: engine did not advertise or report its supported reasoning "
+              f"efforts (source={source})", flush=True)
+        return 2
+
+    def tok(text):
+        return count_tokens(args.base_url, args.model, text, api_key=args.api_key)
+
+    ex_prompt, ex_needles, ex_tok, ex_receipt = build_excerpt(
+        needles, prompt.split("\n\n" + ASK_TEMPLATE.format(n=len(needles)))[0],
+        est_full, tok, target_tokens=args.pretest_tokens)
+    if not ex_needles:
+        print("PRETEST-FATAL: excerpt built with zero needles", flush=True)
+        return 2
+    print(f"PRETEST 32K: excerpt prompt_tokens={ex_tok} needles={len(ex_needles)} "
+          f"({ex_receipt.get('prompt_tokens')} tok, cut={ex_receipt.get('cut_chars')} chars; "
+          f"excerpt of the main haystack) source={source}", flush=True)
+    # pretest budget: answer lines + thinking head-room, ctx-capped (no ctx risk at 32K)
+    ptok = ex_tok if isinstance(ex_tok, int) else ex_tok
+    room = int(args.ctx - ptok - args.out_margin)
+    ex_budget = max(32768, len(ex_needles) * args.per_line_allow)
+    ex_budget = min(ex_budget, room)
+    if args.max_tokens > 0:
+        ex_budget = min(ex_budget, args.max_tokens)
+    if ex_budget < 32768:
+        print(f"PRETEST-FATAL: excerpt budget {ex_budget} < 32768 thinking floor", flush=True)
+        return 2
+    print(f"PRETEST 32K: completion_budget={ex_budget} ctx={args.ctx} "
+          f"levels={pretest_level_sequence(levels)}", flush=True)
+
+    seq = pretest_level_sequence(levels)
+    pretest_rows, pretest_records = [], []
+    passed_level = None
+    for j, lvl in enumerate(seq):
+        a = __import__("copy").copy(args)
+        if lvl == "off" and "off" not in levels:
+            a.thinking = "off"
+            a.reasoning_effort = None
+        else:
+            a.reasoning_effort = lvl
+        print(f"\n----- PRETEST 32K: effort {lvl} (1 arm, concurrency 1) -----", flush=True)
+        base = f"{args.out_prefix}.pretest.{lvl}"
+        arm_prompt = ex_prompt
+        if args.vary_prompt:
+            arm_prompt = f"[arm-{j}-nonce {uuid.uuid4().hex}] " + ex_prompt
+            print(f"  (pretest effort {lvl}: prompt nonce prepended)", flush=True)
+        code, rec = run_arm(a, arm_prompt, ex_needles, ex_budget, base, j, len(seq))
+        rec["effort"] = lvl
+        pretest_records.append(rec)
+        g = rec.get("grade")
+        verdict = g.get("verdict") if g else "FAIL"
+        n_exp = g.get("n_expected") if g else len(ex_needles)
+        pretest_rows.append({"effort": lvl, "recall": (g.get("strict_recall") if g else None),
+                             "n_expected": n_exp, "verdict": verdict,
+                             "finish_reason": (g.get("finish_reason") if g else None),
+                             "fatal": rec.get("fatal"), "exit": code})
+        print(f"PRETEST 32K effort={lvl}: recall={pretest_rows[-1]['recall']}/{n_exp} "
+              f"verdict={verdict} finish={pretest_rows[-1]['finish_reason']} exit={code}",
+              flush=True)
+        if verdict == "PASS":
+            passed_level = lvl
+            break
+
+    print("\nPRETEST 32K TABLE:", flush=True)
+    for row in pretest_rows:
+        print(f"  {row['effort']:7} recall={row['recall']}/{row['n_expected']} "
+              f"verdict={row['verdict']}", flush=True)
+    if passed_level is None:
+        print("PRETEST 32K VERDICT FAIL (no level retrieved the short-context needles; "
+              "big needle run SKIPPED)", flush=True)
+        summary = {"suite": "needles-v2", "mode": "pretest32k", "ok": False,
+                   "verdict": "FAIL", "pretest_rows": pretest_rows,
+                   "pretest_passed_level": None, "big_run_skipped": True,
+                   "model": args.model, "base_url": args.base_url,
+                   "temperature": args.temperature, "seed": args.seed,
+                   "supported_efforts": levels, "excerpt": ex_receipt}
+        if args.save_result:
+            with open(args.save_result, "w", encoding="utf-8") as f:
+                json.dump(summary, f, indent=2)
+            print("saved: " + args.save_result, flush=True)
+        return 1
+    print(f"PRETEST 32K VERDICT PASS at effort={passed_level} -> running the big one "
+          f"(full {len(needles)}-needle haystack, effort sweep >= {EFFORT_FLOOR_NAME})", flush=True)
+
+    # the big one: full haystack effort sweep (PASS if any >= medium level passes)
+    rc = run_effort_sweep(args, prompt, needles, budget)
+    if args.save_result:
+        try:
+            with open(args.save_result, encoding="utf-8") as f:
+                summary = json.load(f)
+            summary["pretest"] = {"excerpt": ex_receipt, "rows": pretest_rows,
+                                  "passed_level": passed_level,
+                                  "level_sequence": seq}
+            summary["mode"] = "pretest32k+effort-sweep"
+            with open(args.save_result, "w", encoding="utf-8") as f:
+                json.dump(summary, f, indent=2)
+            print("saved: " + args.save_result, flush=True)
+        except Exception as e:
+            print(f"WARN: could not attach pretest block to {args.save_result}: {e}", flush=True)
+    return rc
+
+
+def run_effort_sweep(args, prompt, needles, budget):
+    """Run the arm ONCE at every engine-supported reasoning level (>= medium
+    floor; low/off skipped unless --include-subfloor). PASS if ANY level passes
+    the needle gate -- the model+engine passes the gate at a supported level."""
+    if args.effort_list:
+        levels = [x.strip().lower() for x in args.effort_list.split(",") if x.strip()]
+        source = "--effort-list"
+    else:
+        levels, source = discover_supported_efforts(args.base_url, args.api_key, args.model)
+    if not levels:
+        print(f"EFFORT-SWEEP-FATAL: engine did not advertise or report its supported reasoning "
+              f"efforts (source={source}); pass --effort-list high,xhigh explicitly", flush=True)
+        return 2
+    inc, skip = effort_levels_filter(levels, args.include_subfloor)
+    print(f"EFFORT SWEEP: supported={levels} (source={source}) floor={EFFORT_FLOOR_NAME}+ "
+          f"run={inc} skipped={skip}", flush=True)
+    if not inc:
+        print(f"EFFORT-SWEEP-FATAL: no supported level meets the {EFFORT_FLOOR_NAME} floor "
+              f"(use --include-subfloor for a diagnostic only)", flush=True)
+        return 2
+    per, records = {}, []
+    label = args.test or os.path.basename(args.corpus_path)
+    for j, lvl in enumerate(inc):
+        print(f"\n----- {label}: EFFORT {lvl} (1 arm) -----", flush=True)
+        args.reasoning_effort = lvl
+        base = f"{args.out_prefix}.{lvl}"
+        arm_prompt = prompt
+        if getattr(args, "vary_prompt", False):
+            arm_prompt = f"[arm-{j}-nonce {uuid.uuid4().hex}] " + prompt
+            print(f"  (effort {lvl}: prompt nonce prepended, cache invalidation ON)", flush=True)
+        code, rec = run_arm(args, arm_prompt, needles, budget, base, j, len(inc))
+        rec["effort"] = lvl
+        records.append(rec)
+        g = rec.get("grade")
+        n_exp = g.get("n_expected") if g else len(needles)
+        verdict = g.get("verdict") if g else "FAIL"
+        per[lvl] = {"recall": (g.get("strict_recall") if g else None),
+                    "n_expected": n_exp, "verdict": verdict,
+                    "finish_reason": (g.get("finish_reason") if g else None),
+                    "fatal": rec.get("fatal"), "exit": code}
+        print(f"EFFORT {lvl}: recall={per[lvl]['recall']}/{n_exp} verdict={verdict} "
+              f"finish={per[lvl]['finish_reason']} exit={code}", flush=True)
+    passed = [lv for lv in inc if per[lv]["verdict"] == "PASS"]
+    ok = bool(passed)
+    print("\nEFFORT-SWEEP TABLE:", flush=True)
+    for lv in inc:
+        print(f"  {lv:7} recall={per[lv]['recall']}/{per[lv]['n_expected']} "
+              f"verdict={per[lv]['verdict']}", flush=True)
+    print(f"EFFORT-SWEEP VERDICT {'PASS' if ok else 'FAIL'} (passed_at={passed})", flush=True)
+    summary = {"suite": "needles-v2", "mode": "effort-sweep",
+               "test": label, "ok": ok, "verdict": "PASS" if ok else "FAIL",
+               "model": args.model, "base_url": args.base_url,
+               "temperature": args.temperature, "seed": args.seed,
+               "thinking": args.thinking,
+               "supported_efforts": levels, "effort_source": source,
+               "effort_floor": EFFORT_FLOOR_NAME,
+               "included_efforts": inc, "skipped_efforts": skip,
+               "levels": per, "passed_at": passed,
+               "n_arms": len(records), "arms": [arm_record_out(r) for r in records],
+               "jobs": jobs_summary(records, args.ctx),
+               "grading_stream": "content-only",
+               "precheck": getattr(args, "precheck", None),
+               "corpus": os.path.basename(args.corpus_path),
+               "corpus_sha256": args.corpus_sha}
+    if args.save_result:
+        with open(args.save_result, "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+        print("saved: " + args.save_result, flush=True)
+    return 0 if ok else 1
+
+
+def run_concurrent_batch(args, prompt, needles, budget):
+    """KV-cache / memory stress test: send `--concurrency N` needle arms at the
+    same time (each with its own first-token nonce = N cold 371K prefills
+    against the same lane). PASS only if EVERY arm passes the needle gate."""
+    import copy as _copy
+    from concurrent.futures import ThreadPoolExecutor
+    n = args.concurrency
+    print(f"CONCURRENCY STRESS: {n} arms in parallel (T={args.temperature}, "
+          f"thinking={args.thinking}, effort={args.reasoning_effort or 'engine-default'}); "
+          f"idle gate disabled for concurrent arms", flush=True)
+
+    def _one(i):
+        a = _copy.copy(args)
+        a.no_idle_gate = True
+        base = f"{args.out_prefix}.c{i}"
+        arm_prompt = f"[arm-{i}-nonce {uuid.uuid4().hex}] " + prompt
+        return run_arm(a, arm_prompt, needles, budget, base, i, n)
+
+    results = [None] * n
+    with ThreadPoolExecutor(max_workers=n) as ex:
+        futs = [ex.submit(_one, i) for i in range(n)]
+        for i, fut in enumerate(futs):
+            try:
+                code, rec = fut.result()
+            except Exception as e:
+                code, rec = 99, {"arm": i, "fatal": f"exception: {e}"}
+            rec["arm"] = i
+            results[i] = (code, rec)
+    per, records, ok = {}, [], True
+    print("\nCONCURRENCY STRESS TABLE:", flush=True)
+    for i, (code, rec) in enumerate(results):
+        g = rec.get("grade")
+        t = rec.get("timing") or {}
+        verdict = g.get("verdict") if g else "FAIL"
+        records.append(rec)
+        per[f"c{i}"] = {"recall": (g.get("strict_recall") if g else None),
+                        "n_expected": (g.get("n_expected") if g else len(needles)),
+                        "verdict": verdict,
+                        "finish_reason": (g.get("finish_reason") if g else None),
+                        "fatal": rec.get("fatal"), "exit": code,
+                        "cached_tokens": t.get("cached_tokens"),
+                        "pp_tps": t.get("pp_tps"), "tg_tps": t.get("tg_tps")}
+        if verdict != "PASS":
+            ok = False
+        print(f"  c{i}: recall={per[f'c{i}']['recall']}/{per[f'c{i}']['n_expected']} "
+              f"verdict={verdict} finish={per[f'c{i}']['finish_reason']} exit={code} "
+              f"cached={per[f'c{i}']['cached_tokens']}", flush=True)
+    passed_n = sum(1 for v in per.values() if v["verdict"] == "PASS")
+    print(f"CONCURRENCY STRESS VERDICT {'PASS' if ok else 'FAIL'} "
+          f"(all {n} arms must pass; {passed_n}/{n} passed)", flush=True)
+    summary = {"suite": "needles-v2", "mode": "concurrency-stress",
+               "test": args.test or os.path.basename(args.corpus_path),
+               "ok": ok, "verdict": "PASS" if ok else "FAIL",
+               "model": args.model, "base_url": args.base_url,
+               "temperature": args.temperature, "seed": args.seed,
+               "thinking": args.thinking, "reasoning_effort": args.reasoning_effort,
+               "concurrency": n, "n_arms": n, "arms_passed": passed_n,
+               "per_concurrency_arm": per,
+               "arms": [arm_record_out(r) for r in records],
+               "jobs": jobs_summary(records, args.ctx),
+               "grading_stream": "content-only",
+               "precheck": getattr(args, "precheck", None),
+               "corpus": os.path.basename(args.corpus_path),
+               "corpus_sha256": args.corpus_sha}
+    if args.save_result:
+        with open(args.save_result, "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+        print("saved: " + args.save_result, flush=True)
+    return 0 if ok else 1
+
+
 def arm_record_out(r):
     """JSON-safe view of an arm record: no 'parsed' dict (kept in grade.json)."""
     out = {k: v for k, v in r.items() if k != "grade"}
@@ -755,12 +1384,49 @@ def main():
                     help="build + tokenize only; report prompt size, no generation")
     ap.add_argument("--dump-document", default=None,
                     help="write the built haystack+ask here and exit (for `corpus-gen prove`)")
-    ap.add_argument("--body-chars", type=int, default=1_720_000,
-                    help="filler size; tune so prompt tokens match the legacy arm (~492k)")
+    ap.add_argument("--body-chars", type=int, default=None,
+                    help="filler size (total hay chars); default 1,720,000 for legacy named "
+                         "tests, or the calibration starting point when a prompt-length target "
+                         "is active")
+    ap.add_argument("--target-prompt-tokens", type=int, default=None,
+                    help="calibrate body_chars against the live /tokenize oracle until the "
+                         "measured prompt is within 0.5%% of this target BEFORE any send; the "
+                         "common-word-needle-* length tests set their target automatically "
+                         "(128K/192K/256K/384K = 128000/192000/256000/384000 tokens)")
     ap.add_argument("--timeout", type=float, default=4000.0)
+    ap.add_argument("--idle-stall-s", type=float, default=300.0,
+                    help="max seconds with no SSE chunk; raise when requests queue "
+                         "behind long prefills in concurrency batteries (12-20)")
     ap.add_argument("--thinking", default="on", choices=["on", "off"],
                     help="normal operating condition is thinking on")
+    ap.add_argument("--reasoning-effort", default=None,
+                    help="forwarded verbatim as reasoning_effort (FLARE: xhigh|high|low|off; "
+                         "omitted = engine default). A rejected level is reported, never remapped.")
+    ap.add_argument("--pretest", action="store_true",
+                    help="quick 32K excerpt pre-test at concurrency 1: start from no thinking and "
+                         "climb the supported reasoning levels until the excerpt's needles are "
+                         "retrieved; only on PASS run the big effort sweep (the gate). No level "
+                         "retrieving the 32K excerpt SKIPS the big run")
+    ap.add_argument("--pretest-tokens", type=int, default=PRETEST_TOKENS_DEFAULT,
+                    help="excerpt size in prompt tokens (32K default)")
+    ap.add_argument("--effort-sweep", action="store_true",
+                    help="run the arm ONCE at every engine-supported reasoning level (>= medium "
+                         "floor; low/off skipped unless --include-subfloor) and report which levels "
+                         "pass; VERDICT PASS if ANY level passes the needle gate")
+    ap.add_argument("--effort-list", default=None,
+                    help="explicit comma list of reasoning levels for --effort-sweep "
+                         "(skips engine discovery)")
+    ap.add_argument("--include-subfloor", action="store_true",
+                    help="DIAGNOSTIC ONLY: also sweep levels below the medium floor (low/off)")
+    ap.add_argument("--concurrency", type=int, default=1,
+                    help=">1: concurrency stress test -- send this many needle arms at the same "
+                         "time (N cold prefills); VERDICT PASS only if EVERY arm passes")
     ap.add_argument("--out-prefix", required=True, help="artifact basename (no extension)")
+    ap.add_argument("--vary-prompt", action="store_true", default=False,
+                    help="prepend a unique per-arm nonce at the FIRST token of the prompt so "
+                         "every arm is a cold prefill — invalidates the engine prefix/KV cache "
+                         "reuse across arms (user ruling 12-19: warm-replay arms confound "
+                         "qualification behaviour and speed).")
     ap.add_argument("--no-stream", action="store_true", default=False,
                     help="legacy non-streaming request: no ttft observable, pp/tg are null "
                          "(streaming is the default BECAUSE it is how timing is taken)")
@@ -776,14 +1442,23 @@ def main():
 
     if args.repeats < 1:
         raise SystemExit("FATAL: --repeats must be >= 1")
+    if args.concurrency < 1:
+        raise SystemExit("FATAL: --concurrency must be >= 1")
+    if args.effort_sweep and args.concurrency > 1:
+        raise SystemExit("FATAL: --effort-sweep and --concurrency>1 are separate modes "
+                         "(run the sweep as the gate and a concurrency batch as the stress test)")
+    if args.pretest and args.concurrency > 1:
+        raise SystemExit("FATAL: --pretest is concurrency 1 by definition; run the concurrency "
+                         "batch as its own stress step")
     if args.list_tests:
         print(json.dumps(NAMED_TESTS, indent=2))
         sys.exit(0)
     if bool(args.corpus) == bool(args.test):
         raise SystemExit("FATAL: pass exactly one of --corpus (ad hoc) / --test (registered "
                          "named test); --list-tests shows the registry")
+    meta = {}
     if args.test:
-        corpus_path, expected_sha, _meta = resolve_named_test(args.test)
+        corpus_path, expected_sha, meta = resolve_named_test(args.test)
         # Gate the bytes BEFORE running: arms are only comparable if the corpus
         # is provably the vendored one.
         corpus_sha = verify_corpus_sha(corpus_path, expected_sha)
@@ -793,6 +1468,7 @@ def main():
         for _t in NAMED_TESTS.values():
             if os.path.basename(corpus_path) == _t["corpus"]:
                 corpus_sha = verify_corpus_sha(corpus_path, _t["sha256"])
+                meta = _t
                 break
         if corpus_sha is None:
             print(f"WARN: ad hoc corpus {os.path.basename(corpus_path)} is not in the named "
@@ -805,10 +1481,70 @@ def main():
           f"sha_source={os.path.basename(corpus_path)} sha256={corpus_sha}", flush=True)
 
     story = load_story()
-    hay, receipt = build_haystack(needles, story, args.body_chars)
+    target_prompt_tokens = (args.target_prompt_tokens
+                            if args.target_prompt_tokens is not None
+                            else meta.get("target_prompt_tokens"))
+    body_chars = args.body_chars if args.body_chars is not None else 1_720_000
+    if target_prompt_tokens:
+        from qc_consistency import calibrate_body_chars
+
+        initial = args.body_chars if args.body_chars is not None else max(
+            1000, int(target_prompt_tokens * 4.3))
+
+        def _measure_prompt_tokens(chars):
+            h, _ = build_haystack(needles, story, chars)
+            p = h + "\n\n" + ASK_TEMPLATE.format(n=len(needles)) + "\n"
+            return count_tokens(args.base_url, args.model, p,
+                                api_key=args.api_key, timeout=300.0)
+
+        cal = calibrate_body_chars(_measure_prompt_tokens, target=target_prompt_tokens,
+                                   tol_frac=TARGET_PROMPT_TOL_FRAC, initial=initial)
+        print(f"TARGET-PROMPT CALIBRATION: target={target_prompt_tokens} "
+              f"tol={TARGET_PROMPT_TOL_FRAC:.1%} body_chars={cal['body_chars']} "
+              f"prompt_tokens={cal['prompt_tokens']} iters={cal['iters']} ok={cal['ok']}",
+              flush=True)
+        if not cal["ok"]:
+            print("PRECHECK REFUSED: prompt_tokens could not be calibrated within "
+                  f"{TARGET_PROMPT_TOL_FRAC:.1%} of target {target_prompt_tokens} "
+                  f"(last measured {cal['prompt_tokens']}); no request was sent "
+                  "(instrument verdict, not an engine result)", flush=True)
+            sys.exit(10)
+        body_chars = cal["body_chars"]
+        args.body_chars = body_chars
+
+    hay, receipt = build_haystack(needles, story, body_chars)
     print(f"haystack: {receipt}", flush=True)
 
     prompt = hay + "\n\n" + ASK_TEMPLATE.format(n=len(needles)) + "\n"
+
+    # ---- NEEDLE GUARD (owner directive 2026-12-28): deterministic, engine-free.
+    # Runs BEFORE any request is sent: (1) keys unique in the needle list, no key
+    # contains another; (2) EVERY corpus needle is retrieved deterministically from
+    # the prompt text, exact value, exactly n, nothing extra; (3) every key occurs
+    # exactly once as a whole token in the prompt (no prose collisions).
+    import needle_guard
+    ng = needle_guard.guard(needles, prompt)
+    print(f"NEEDLE-GUARD: {ng['verdict']} | corpus={ng['n_corpus']} extracted={ng['n_extracted']} "
+          f"occurrences_total={ng['occurrences_total']} duplicate_keys={len(ng['duplicate_keys'])} "
+          f"contained={len(ng['contained'])} missing={len(ng['missing'])} extra={len(ng['extra'])} "
+          f"duplicate_in_prompt={len(ng['duplicate_in_prompt'])} not_once={len(ng['not_once'])}", flush=True)
+    if not ng["ok"]:
+        for w, c in ng["not_once"][:12]:
+            print(f"  NOT-ONCE KEY: {w!r} occurs {c} time(s) in the prompt (must be exactly 1)", flush=True)
+        for a, b in ng["contained"][:8]:
+            print(f"  CONTAINED KEY: {a!r} is a substring of {b!r}", flush=True)
+        if ng["missing"]:
+            print(f"  MISSING FROM PROMPT: {ng['missing'][:8]}", flush=True)
+        if ng["extra"]:
+            print(f"  EXTRA IN PROMPT: {ng['extra'][:8]}", flush=True)
+        if ng["duplicate_in_prompt"]:
+            print(f"  DUPLICATE IN PROMPT: {ng['duplicate_in_prompt'][:8]}", flush=True)
+        if ng["duplicate_keys"]:
+            print(f"  DUPLICATE KEYS: {ng['duplicate_keys'][:8]}", flush=True)
+        print("PRECHECK REFUSED: needle guard failed (keys not unique in list/prompt, or not all "
+              "needles retrievable from the prompt); no request was sent "
+              "(instrument verdict, not an engine result)", flush=True)
+        sys.exit(10)
 
     if args.dump_document:
         # Proven offline by corpus-gen prove; no engine call needed, so this works while the lane is
@@ -835,6 +1571,10 @@ def main():
     guard = preflight_guard(args.test, est, budget, args.ctx,
                             out_margin=args.out_margin,
                             enforce_calibration=not args.allow_calibration_drift)
+    if target_prompt_tokens:
+        guard["target_prompt_tokens"] = target_prompt_tokens
+        guard["target_tol_frac"] = TARGET_PROMPT_TOL_FRAC
+        guard["calibrated_body_chars"] = body_chars
     if args.allow_calibration_drift and args.test in CALIBRATION_PINS:
         strict = preflight_guard(args.test, est, budget, args.ctx,
                                  out_margin=args.out_margin)
@@ -863,6 +1603,13 @@ def main():
     args.haystack_receipt = receipt
     args.precheck = guard
 
+    if args.pretest:
+        sys.exit(run_pretest_gate(args, prompt, needles, budget, est))
+    if args.effort_sweep:
+        sys.exit(run_effort_sweep(args, prompt, needles, budget))
+    if args.concurrency > 1:
+        sys.exit(run_concurrent_batch(args, prompt, needles, budget))
+
     records = []
     first_nonzero = 0
     for i in range(args.repeats):
@@ -870,7 +1617,13 @@ def main():
         if args.repeats > 1:
             print(f"\n----- {args.test or os.path.basename(corpus_path)}: "
                   f"ARM {i}/{args.repeats - 1} -----", flush=True)
-        code, rec = run_arm(args, prompt, needles, budget, base, i, args.repeats)
+        arm_prompt = prompt
+        if getattr(args, "vary_prompt", False):
+            # First-token nonce: prefix-cache chain hashing makes the whole prompt
+            # miss, so every timed arm is a genuine cold prefill (12-19 ruling).
+            arm_prompt = f"[arm-{i}-nonce {uuid.uuid4().hex}] " + prompt
+            print(f"  (arm {i}: prompt nonce prepended, cache invalidation ON)", flush=True)
+        code, rec = run_arm(args, arm_prompt, needles, budget, base, i, args.repeats)
         records.append(rec)
         if code != 0 and first_nonzero == 0:
             first_nonzero = code
@@ -885,7 +1638,8 @@ def main():
     tgs = [r["timing"]["tg_tps"] for r in records if r.get("timing")]
     pp_stats, tg_stats = numeric_summary(pps), numeric_summary(tgs)
     print(f"\nARM SUMMARY ({args.test or os.path.basename(corpus_path)}, "
-          f"{args.repeats} arms, T={args.temperature}, thinking={args.thinking}):", flush=True)
+          f"{args.repeats} arms, T={args.temperature}, thinking={args.thinking}"
+          f"{', effort=' + str(args.reasoning_effort) if args.reasoning_effort else ''}):", flush=True)
     for r in records:
         g = r.get("grade")
         if g:
@@ -897,6 +1651,14 @@ def main():
             print(f"  arm {r['arm']}: FATAL {r.get('fatal')}", flush=True)
     print(f"pp_tps across arms: {json.dumps(pp_stats)}", flush=True)
     print(f"tg_tps across arms: {json.dumps(tg_stats)}", flush=True)
+    jobs = jobs_summary(records, args.ctx)
+    lc, kv = jobs["long_context"], jobs["kv_cache"]
+    print(f"LONG-CONTEXT: prompt_tokens={lc['prompt_tokens']} of ctx={args.ctx} "
+          f"(max {lc['pct_of_ctx']}%), finish={lc['finish_reasons']} "
+          f"accepted={lc['accepted']}", flush=True)
+    print(f"KV-CACHE STRESS: warm_arms={kv['warm_arms']} cold_arms={kv['cold_arms']} "
+          f"arms={[(a['arm'], a['cached_fraction'], a['recall']) for a in kv['arms']]}",
+          flush=True)
     overall = "PASS" if first_nonzero == 0 else "FAIL"
     print(f"OVERALL VERDICT {overall}", flush=True)
 
@@ -906,10 +1668,12 @@ def main():
                "model": args.model, "base_url": args.base_url,
                "temperature": args.temperature, "seed": args.seed,
                "thinking": args.thinking,
+               "reasoning_effort": args.reasoning_effort,
                "n_arms": args.repeats,
                "arms": [arm_record_out(r) for r in records],
                "pp_tps_stats": pp_stats,
                "tg_tps_stats": tg_stats,
+               "jobs": jobs,
                "recall_content_only": numeric_summary(
                    [r["grade"]["strict_recall"] for r in records if r.get("grade")]),
                "recall_union_diag": numeric_summary(
@@ -937,6 +1701,7 @@ def _finish_single(args, rec):
                "thinking": args.thinking,
                "grading_stream": "content-only",
                "precheck": getattr(args, "precheck", None),
+               "jobs": jobs_summary([rec], args.ctx),
                "arm": arm_record_out(rec)}
     with open(args.save_result, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)

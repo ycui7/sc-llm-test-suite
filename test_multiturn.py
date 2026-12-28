@@ -5,8 +5,16 @@ Drives the assistant/tool loop itself against fake tool backends and checks:
   C1 single tool + offset composition  (Paris +5 -> 20+5=25)
   C2 three sequential user turns in ONE conversation (context persistence)
   C3 two-tool compose + arithmetic on returned values (NY - London)
-  C4 three tool-calling ROUNDS in one conversation with preserve_thinking
-     enabled and the thinking block echoed back on rounds 2 and 3
+  C4 three tool-calling ROUNDS in one conversation with the thinking block
+     echoed back on rounds 2 and 3 (reasoning_content replay)
+
+C4 sends chat_template_kwargs {"enable_thinking": true, "preserve_thinking": true}
+by default. Engines that reject preserve_thinking (FLARE/DeepSeek prompt
+options: HTTP 400 "unsupported DeepSeek prompt option: preserve_thinking") are
+NOT failed on the fixture: one capability probe runs before C1, and when the
+endpoint refuses the option, C4 continues with enable_thinking only (the
+reasoning_content replay contract is still exercised and graded) and the
+downgrade is recorded in the C4 detail. --think-kwargs overrides the kwargs.
 
 C4 is the agentic-harness contract: a thinking model keeps its reasoning in
 history across tool rounds. It also guards the failure mode where the engine
@@ -146,6 +154,39 @@ def run_loop(args, conv, max_hops=8, preserve=False, keep_reasoning=None):
     return "<no final answer>", n_tools, n_lm, reasonings, leaks, badargs
 
 
+def _preserve_thinking_probe(args):
+    """Capability gate for chat_template_kwargs.preserve_thinking.
+
+    One tiny chat request with the C4 kwargs. Returns (supported, note):
+      True  -> endpoint accepted preserve_thinking
+      False -> endpoint rejected it as an unsupported prompt option (HTTP 400);
+               the caller drops the option and keeps enable_thinking
+      None  -> option not requested, or probe inconclusive (keep as-is)
+    """
+    kw = (args.think_kwargs or {}).get("chat_template_kwargs") or {}
+    if "preserve_thinking" not in kw:
+        return None, "preserve_thinking not requested"
+    try:
+        chat(args.base_url, args.api_key, args.model,
+             [{"role": "user", "content": "Reply with the single word OK"}],
+             max_tokens=64, timeout=args.timeout, extra=args.think_kwargs)
+        return True, "preserve_thinking accepted"
+    except Exception as e:  # noqa: BLE001
+        body = ""
+        if hasattr(e, "read"):
+            try:
+                body = e.read().decode("utf-8", "replace")
+            except Exception:  # noqa: BLE001
+                body = ""
+        txt = (body or repr(e)).lower()
+        if "preserve_thinking" in txt and any(
+                w in txt for w in ("unsupported", "unrecognized", "unknown",
+                                   "not supported", "invalid")):
+            return False, ("engine rejects chat_template_kwargs.preserve_thinking "
+                           "-- C4 downgraded to enable_thinking only")
+        return None, f"preserve_thinking probe inconclusive: {repr(e)[:120]}"
+
+
 def main():
     p = make_arg_parser("multi-turn tool continuity")
     p.add_argument("--no-preserve-thinking", action="store_true",
@@ -160,6 +201,9 @@ def main():
     args = p.parse_args()
     args.think_kwargs = json.loads(args.think_kwargs) if args.think_kwargs else {
         "chat_template_kwargs": {"enable_thinking": True, "preserve_thinking": True}}
+    pt_supported, pt_note = _preserve_thinking_probe(args)
+    if pt_supported is False:
+        args.think_kwargs["chat_template_kwargs"].pop("preserve_thinking", None)
     r = Result("multiturn")
     args.model = resolve_model(args.base_url, args.api_key, args.model)
 
@@ -266,7 +310,7 @@ def main():
                 final["reasoning_content"] = rs[-1]
             conv.append(final)
         r.add("C4-three-round-preserve-thinking", ok_all,
-              ("preserve=%s " % preserve) + " ".join(per_round)[:520])
+              ("preserve=%s [%s] " % (preserve, pt_note)) + " ".join(per_round)[:520])
 
         # C4b: the thinking block really is on the wire for rounds 2 and 3 —
         # round 2 must see round 1's, round 3 must see rounds 1+2.
@@ -278,9 +322,9 @@ def main():
                   f"{hist_counts} (need r2>=1, r3>=2)")
             if not sent_thinking and not args.allow_no_reasoning:
                 r.add("C4c-thinking-returned", False,
-                      "endpoint returned no reasoning_content with "
-                      "enable_thinking+preserve_thinking — preserve_thinking is "
-                      "untestable on this model (pass --allow-no-reasoning to waive)")
+                      f"endpoint returned no reasoning_content with the C4 kwargs "
+                      f"({json.dumps(args.think_kwargs)}) — thinking replay is "
+                      f"untestable on this model (pass --allow-no-reasoning to waive)")
             elif not sent_thinking:
                 r.add("C4c-thinking-returned", True,
                       "waived via --allow-no-reasoning (no reasoning_content)")
