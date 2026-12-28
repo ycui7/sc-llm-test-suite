@@ -21,8 +21,9 @@ false "fabricated codeword" counts.
   `<common_a>-<common_b>-<key>`.** Single common-word keys are BANNED: a common word (e.g.
   `beauty`) recurs in the story prose, so a "hit" cannot be attributed to the archive entry
   (incorrect hits).
-* The key token is a 2-syllable nonce and is **globally unique** across the corpus (one key token
-  in exactly one needle). The two common words are distinct and their pair is unique.
+* The key is a short **non-word code** (6 chars: leading lowercase letter + letters/digits, at
+  least one digit, e.g. `k7f2m9`) and is **globally unique** across the corpus (one key in
+  exactly one needle). The two common words are distinct and their pair is unique.
 * **Commonness is measured against the filler books themselves**: a word must occur at least
   `min_word_hits` times (ordinary) and at most `max_word_hits` times (not a stopword, not buried in
   hundreds of distractors). Proper nouns are excluded (lowercase surface >= capitalized surface).
@@ -91,4 +92,4 @@ or any corpus needle missing/extra in the deterministic extraction.
 * Determinism requires sorted iteration wherever a dict is walked; never emit dict order.
 * `sha256sum` the corpus file into the qualification record so arms are comparable.
 * Tuning knobs are explicit: `--min-word-hits`, `--max-word-hits`, `--max-lexicon`, `--interference-frac`,
-  `--min-dist`, `--syllables`. If a run fails, report the error and decide — do not weaken a filter.
+  `--min-dist`. If a run fails, report the error and decide — do not weaken a filter.

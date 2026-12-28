@@ -38,7 +38,7 @@ class TestNamedRegistry(unittest.TestCase):
         # single source of truth the registry must agree with.
         self.assertEqual(
             v2.NAMED_TESTS["common-word-needle-retrieval"]["sha256"],
-            "925dff1af8cccfd7c3788ec41ebddeacb170ae38d9d170431a84951a16c135e6")
+            "2df225c91fed61df679d66be751f4a10dfa2b1c4638bd4bea0775888f3a2d0a3")
         for name, t in v2.NAMED_TESTS.items():
             self.assertEqual(v2.corpus_sha256(str(CORPORA / t["corpus"])),
                              t["sha256"], name)
@@ -271,7 +271,7 @@ class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
             self.assertEqual(g["fabricated"], [])
             self.assertEqual(g["duplicates"], 0)
             self.assertEqual(g["corpus_sha256"],
-                             "925dff1af8cccfd7c3788ec41ebddeacb170ae38d9d170431a84951a16c135e6")
+                             "2df225c91fed61df679d66be751f4a10dfa2b1c4638bd4bea0775888f3a2d0a3")
         finally:
             self.ep.close()
 

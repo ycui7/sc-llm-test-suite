@@ -20,14 +20,9 @@ from collections import namedtuple
 
 MASK64 = (1 << 64) - 1
 
-ONSETS = [
-    "br", "kl", "dr", "fr", "gl", "mr", "pl", "scr", "th", "vex", "zeph", "qu",
-    "nub", "sk", "tw", "wald", "xo",
-]
-NUCLEI = ["a", "e", "i", "o", "u", "ae", "ei", "ou"]
-CODAS = [
-    "nd", "rk", "lt", "st", "mp", "rt", "sk", "th", "lk", "rn", "sh", "pt",
-]
+KEY_LETTERS = "abcdefghijklmnopqrstuvwxyz"
+KEY_ALPHABET = KEY_LETTERS + "0123456789"
+KEY_LEN = 6
 
 PARA_MIN = 200
 
@@ -58,14 +53,16 @@ class Rng:
         return (self.next_u64() >> 11) / float(1 << 53)
 
 
-def nonce(rng, syllables):
-    """One pronounceable nonce -- the unique KEY token appended to every needle key."""
-    parts = []
-    for _ in range(max(1, syllables)):
-        parts.append(ONSETS[rng.below(len(ONSETS))])
-        parts.append(NUCLEI[rng.below(len(NUCLEI))])
-        parts.append(CODAS[rng.below(len(CODAS))])
-    return "".join(parts)
+def key_code(rng):
+    """One short non-word key code (first char letter, at least one digit) --
+    the unique KEY appended to every needle key, e.g. `k7f2m9`."""
+    while True:
+        chars = [KEY_LETTERS[rng.below(len(KEY_LETTERS))]]
+        for _ in range(KEY_LEN - 1):
+            chars.append(KEY_ALPHABET[rng.below(len(KEY_ALPHABET))])
+        s = "".join(chars)
+        if any("0" <= c <= "9" for c in s):
+            return s
 
 
 def lev(a, b):
@@ -190,7 +187,7 @@ Needle = namedtuple(
 class Config:
     def __init__(self, n=2048, seed=42, interference_frac=0.10, group_size=3,
                  min_dist=3, min_len=5, max_len=10, min_word_hits=20,
-                 max_word_hits=400, max_lexicon=6000, syllables=2):
+                 max_word_hits=400, max_lexicon=6000):
         self.n = n
         self.seed = seed
         self.interference_frac = interference_frac
@@ -201,7 +198,6 @@ class Config:
         self.min_word_hits = min_word_hits
         self.max_word_hits = max_word_hits
         self.max_lexicon = max_lexicon
-        self.syllables = syllables
 
 
 class CorpusGenError(Exception):
@@ -226,7 +222,7 @@ class GroupSize(CorpusGenError):
 
 def _mint_key(rng, cfg, used_keys):
     for _ in range(64):
-        k = nonce(rng, cfg.syllables)
+        k = key_code(rng)
         if k not in used_keys:
             used_keys.add(k)
             return k
@@ -389,7 +385,7 @@ def to_json(cfg, lexicon_size, needles):
         f'    "group_size": {cfg.group_size}, "min_dist": {cfg.min_dist}, '
         f'"min_len": {cfg.min_len}, "max_len": {cfg.max_len},\n'
         f'    "min_word_hits": {cfg.min_word_hits}, "max_word_hits": {cfg.max_word_hits}, '
-        f'"max_lexicon": {cfg.max_lexicon}, "syllables": {cfg.syllables}, '
+        f'"max_lexicon": {cfg.max_lexicon}, '
         f'"lexicon_size": {lexicon_size}\n'
         "  },\n"
     )
@@ -704,7 +700,6 @@ def main(argv=None):
     ap.add_argument("--min-word-hits", type=int, default=defaults.min_word_hits)
     ap.add_argument("--max-word-hits", type=int, default=defaults.max_word_hits)
     ap.add_argument("--max-lexicon", type=int, default=defaults.max_lexicon)
-    ap.add_argument("--syllables", type=int, default=defaults.syllables)
     ap.add_argument("--books", action="append", default=[],
                     help="reference prose file (repeatable; at least one required)")
     ap.add_argument("--out", default=None, help="write JSON here (default: stdout)")
@@ -720,7 +715,6 @@ def main(argv=None):
         group_size=args.group_size, min_dist=args.min_dist, min_len=args.min_len,
         max_len=args.max_len, min_word_hits=args.min_word_hits,
         max_word_hits=args.max_word_hits, max_lexicon=args.max_lexicon,
-        syllables=args.syllables,
     )
 
     merged = {}

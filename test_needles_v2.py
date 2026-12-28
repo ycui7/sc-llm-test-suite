@@ -122,7 +122,7 @@ CORPORA_DIR = os.path.join(HERE, "corpora")
 NAMED_TESTS = {
     "common-word-needle-retrieval": {
         "corpus": "corpus-2048-common-key-s42.json",
-        "sha256": "925dff1af8cccfd7c3788ec41ebddeacb170ae38d9d170431a84951a16c135e6",
+        "sha256": "2df225c91fed61df679d66be751f4a10dfa2b1c4638bd4bea0775888f3a2d0a3",
         "reports": ["recall", "absent", "fabricated", "duplicates", "position_deciles"],
     },
     "codeword-needle-retrieval": {
@@ -148,13 +148,13 @@ NAMED_TESTS = {
 LENGTH_NEEDLES_PER_128K = 1024
 LENGTH_LADDER = [
     ("128k", "common-word-needle-128k", "corpus-1024-common-key-128k.json",
-     "d9bd5d962b31b757b382c1520a1602a6d95e2e4ef4c7ccef8e99b01b5351aab3", 128_000),
+     "8a7f876185e7a116d17e016df49e045c3ee29447cf3d2217382b057008731479", 128_000),
     ("192k", "common-word-needle-192k", "corpus-1536-common-key-192k.json",
-     "b12d018957d0508be56545186ab0fa64a6a18b33ec2550d12d6bd09215f71478", 192_000),
+     "1eba4142252315fbf82375cee6d6d96bf9b55568d64c6f3112292237cc134c0a", 192_000),
     ("256k", "common-word-needle-256k", "corpus-2048-common-key-256k.json",
-     "56f6ad898665e7c2b596c7c2042c5f4aa2629374e548338b1be93776398435ea", 256_000),
+     "9f8c47c454946ce47050e24bdbbdc7685fafa8327ac8b9bf5ff329131cde17cc", 256_000),
     ("384k", "common-word-needle-384k", "corpus-3072-common-key-384k.json",
-     "46e13531689c708a1de467d8e4f358d5b3acb6d710f76861270523940f75f6e2", 384_000),
+     "20a044014366db6193ae4fd212a5d9778c87bc87394bb8b5ea6ea08c4e3bbb6e", 384_000),
 ]
 for _label, _name, _file, _sha, _target in LENGTH_LADDER:
     _n = _target * LENGTH_NEEDLES_PER_128K // 128_000
@@ -185,7 +185,7 @@ QUICK_EXCERPT_TESTS = [
 for _label, _name, _excerpt_needles, _approx_tokens in QUICK_EXCERPT_TESTS:
     NAMED_TESTS[_name] = {
         "corpus": "corpus-3072-common-key-384k.json",
-        "sha256": "46e13531689c708a1de467d8e4f358d5b3acb6d710f76861270523940f75f6e2",
+        "sha256": "20a044014366db6193ae4fd212a5d9778c87bc87394bb8b5ea6ea08c4e3bbb6e",
         "excerpt_needles": _excerpt_needles,
         "excerpt_index": "reference/common-word-needle-384k.excerpt-index.json",
         "excerpt_reference": "reference/common-word-needle-384k.haystack.txt",

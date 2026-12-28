@@ -66,7 +66,7 @@ def cfg_small():
     return cg.Config(
         n=64, seed=7, interference_frac=0.15, group_size=3, min_dist=2,
         min_len=5, max_len=12, min_word_hits=10, max_word_hits=900,
-        max_lexicon=5000, syllables=2,
+        max_lexicon=5000,
     )
 
 
@@ -125,7 +125,9 @@ class GenerateTests(unittest.TestCase):
             self.assertGreaterEqual(x.hits_b, cfg.min_word_hits)
             self.assertLessEqual(x.hits_a, cfg.max_word_hits)
             self.assertLessEqual(x.hits_b, cfg.max_word_hits)
-            self.assertTrue(all("a" <= c <= "z" for c in parts[2]))
+            self.assertTrue("a" <= parts[2][0] <= "z", parts[2])
+            self.assertTrue(all(("a" <= c <= "z") or ("0" <= c <= "9") for c in parts[2]), parts[2])
+            self.assertTrue(any("0" <= c <= "9" for c in parts[2]), f"key is word-like: {parts[2]}")
             self.assertNotIn(parts[2], keys, f"duplicate key token: {parts[2]}")
             keys.add(parts[2])
             self.assertNotIn(f"{parts[0]}-{parts[1]}", pairs)

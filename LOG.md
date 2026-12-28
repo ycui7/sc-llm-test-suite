@@ -302,3 +302,26 @@ are removed; `.gitignore` no longer needs the target entry. Tests moved to
 `tests/test_corpus_gen.py` (15 tests, incl. prove clean/missing-needle cases).
 `validate_needle_corpora.py` invokes `python3 corpus-gen/corpus_gen.py prove`
 via `--corpus-gen-script`; corpus-gen/AGENTS.md updated for the Python flow.
+
+
+## 2026-12-28 — needle key is a non-word code; two common words only
+
+Owner ruling: the needle key must read as TWO common words plus a KEY, not
+three words. The 2-syllable nonce pseudo-word key is replaced by a 6-character
+non-word key code (leading lowercase letter + letters/digits, at least one
+digit, e.g. `k7f2m9`). Needle word is `<common_a>-<common_b>-<keycode>`:
+`authority-winter-ka8gb6`.
+
+* corpus-gen rewritten key_code(); `--syllables` knob and the nonce syllable
+  generator removed. The JSON schema keeps key_format `two-common-word+key`
+  and kind `two-word-key`.
+* All 8 keyed corpora regenerated from the same books/seeds at their current
+  densities (s42 n=2048; ladder 1024/1536/2048/3072 plus the superseded
+  n=2048 ladder copies); sha256 pins in test_needles_v2.py and
+  tests/test_needles_v2_named.py updated.
+* Reference excerpt haystack/index rebuilt (build_excerpt_index.py): quick
+  32K prefix_end_byte=136932, 64K=273652; quick-needle-32k prompt rebuilt.
+* qwen38-27b-qad validation receipts (ladder + quick) regenerated offline
+  tokenize-free/quick and against live /tokenize for ladder: all 6 pass
+  (128K=127965, 192K=191740, 256K=255784, 384K=383515 prompt tokens).
+* Full unittest suite: 145/145 OK.
