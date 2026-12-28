@@ -96,6 +96,55 @@ class TestNamedRegistry(unittest.TestCase):
                                                                "common-word-needle-256k",
                                                                "common-word-needle-384k"]))
 
+    def test_quick_needle_tests_outside_main_ladder(self):
+        # Owner directive 2026-12-28: standalone 32K/64K quick tests derived by
+        # excerpting the longest ladder corpus (384K, 3072 needles); exact
+        # planted-needle counts (256/512), approximate context length; saved
+        # text-file byte-offset vs needle-count record.
+        labels = [x[0] for x in v2.QUICK_EXCERPT_TESTS]
+        self.assertEqual(labels, ["32k", "64k"])
+        self.assertNotIn("quick-needle-32k", v2.LENGTH_TEST_NAMES)
+        self.assertNotIn("quick-needle-64k", v2.LENGTH_TEST_NAMES)
+        longest = v2.NAMED_TESTS["common-word-needle-384k"]
+        for label, name, needles, approx in v2.QUICK_EXCERPT_TESTS:
+            self.assertIn(name, v2.NAMED_TESTS)
+            t = v2.NAMED_TESTS[name]
+            self.assertEqual(t["corpus"], longest["corpus"])
+            self.assertEqual(t["sha256"], longest["sha256"])
+            self.assertEqual(t["excerpt_needles"], needles)
+            self.assertEqual(t["expected_needles"], needles)
+            self.assertEqual(t["approx_prompt_tokens"], approx)
+            self.assertEqual(t["quick_label"], label.upper())
+            self.assertNotIn("target_prompt_tokens", t)
+            self.assertNotIn(name, v2.CALIBRATION_PINS)
+            idx_path = CORPORA / t["excerpt_index"]
+            ref_path = CORPORA / t["excerpt_reference"]
+            self.assertTrue(idx_path.exists(), name)
+            self.assertTrue(ref_path.exists(), name)
+            idx = json.loads(idx_path.read_text())
+            self.assertEqual(idx["source_sha256"], t["sha256"])
+            self.assertEqual(idx["total_needles"], 3072)
+            self.assertEqual(idx["excerpt_targets"][label]["needle_count"], needles)
+            self.assertEqual(idx["excerpt_targets"][label]["prefix_has_needles"], needles)
+            # Offline exact-needle proof: prefix contains exactly N planted
+            # needle lines, subset has N needles, guard verifies, no dupes.
+            meta = v2.NAMED_TESTS[name]
+            prefix, words, ex_target, _idx = v2.load_excerpt_reference(meta)
+            corpus = json.loads((CORPORA / longest["corpus"]).read_text())
+            subset = [x for x in corpus["needles"] if x["word"] in words]
+            self.assertEqual(len(subset), needles)
+            self.assertEqual(len(words), needles)
+            for x in subset:
+                self.assertEqual(prefix.count(v2.needle_line(x)), 1)
+            self.assertEqual(prefix.count("The archive entry for"), needles)
+            self.assertEqual(ex_target["needle_count"], needles)
+            prompt = prefix + "\n\n" + v2.ASK_TEMPLATE.format(n=needles) + "\n"
+            import needle_guard
+            g = needle_guard.guard(subset, prompt)
+            self.assertTrue(g["ok"], name)
+        self.assertEqual(sorted(v2.QUICK_TEST_NAMES),
+                         sorted(["quick-needle-32k", "quick-needle-64k"]))
+
 
 class TestCorpusShape(unittest.TestCase):
     """Boundary check: verify the data where it enters."""
