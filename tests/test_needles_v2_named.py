@@ -38,7 +38,7 @@ class TestNamedRegistry(unittest.TestCase):
         # single source of truth the registry must agree with.
         self.assertEqual(
             v2.NAMED_TESTS["common-word-needle-retrieval"]["sha256"],
-            "56a06b186a6b14b83390fdf75d752b66d0ca1cbb620340fc36d98fcf7278d1a5")
+            "10b2b9a511ac2e562c2154957bfe7f89a233a98f7fdcd9bf8b98b452d0e6c942")
         for name, t in v2.NAMED_TESTS.items():
             self.assertEqual(v2.corpus_sha256(str(CORPORA / t["corpus"])),
                              t["sha256"], name)
@@ -90,7 +90,7 @@ class TestNamedRegistry(unittest.TestCase):
                              int(label[:-1]) * v2.LENGTH_NEEDLES_PER_128K // 128)
             self.assertEqual({x["kind"] for x in d["needles"]}, {"two-word-key"})
             for x in d["needles"]:
-                self.assertEqual(x["word"].count("-"), 2, x["word"])
+                self.assertEqual(x["word"].count("-"), 1, x["word"])
         self.assertEqual(sorted(v2.LENGTH_TEST_NAMES), sorted(["common-word-needle-128k",
                                                                "common-word-needle-192k",
                                                                "common-word-needle-256k",
@@ -163,7 +163,7 @@ class TestCorpusShape(unittest.TestCase):
         kinds = {x["kind"] for x in d["needles"]}
         self.assertEqual(kinds, {"two-word-key"})
         for x in d["needles"]:
-            self.assertEqual(x["word"].count("-"), 2, x["word"])
+            self.assertEqual(x["word"].count("-"), 1, x["word"])
 
 
 class TestTokenAccountingGuard(unittest.TestCase):
@@ -271,7 +271,7 @@ class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
             self.assertEqual(g["fabricated"], [])
             self.assertEqual(g["duplicates"], 0)
             self.assertEqual(g["corpus_sha256"],
-                             "56a06b186a6b14b83390fdf75d752b66d0ca1cbb620340fc36d98fcf7278d1a5")
+                             "10b2b9a511ac2e562c2154957bfe7f89a233a98f7fdcd9bf8b98b452d0e6c942")
         finally:
             self.ep.close()
 

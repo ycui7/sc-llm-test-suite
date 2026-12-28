@@ -342,3 +342,20 @@ for duplicates so every needle (pair + value) is unique.
 * Reference excerpt haystack/index rebuilt (32K prefix_end_byte=136956,
   64K=274274). qwen38-27b validation receipts regenerated: 6/6 PASS.
 * Full unittest suite: 145/145 OK.
+
+
+## 2026-12-28 — needle label leaks answer: drop -<number> suffix
+
+Owner ruling: the `-<value>` suffix in the needle label leaks the answer to
+the model. Needle label is now exactly TWO common words: `<common_a>-<common_b>`
+(e.g. `authority-winter`); the unique 5-digit answer value stays only in the
+JSON `value` field and the archive sentence number. Duplicate word pairs are
+filtered out to guarantee uniqueness; no random key/number suffix.
+
+* corpus-gen: label = `f"{a.word}-{b.word}"`; prove drops key_two_parts/
+  key_is_answer_value -> key_two_parts, key_is_answer_value removed,
+  word_shape = `^[a-z]+-[a-z]+$`; 12 prove checks.
+* All 8 keyed corpora regenerated; sha pins + reference excerpt map rebuilt
+  (32K prefix_end_byte=138417, 64K=277321).
+* qwen38-27b validation receipts regenerated: 6/6 PASS.
+* Full unittest suite: 145/145 OK.

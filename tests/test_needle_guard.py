@@ -147,7 +147,7 @@ class TestNeedleGuard(unittest.TestCase):
             self.assertEqual(lst.returncode, 0)
             self.assertEqual(len([l for l in lst.stdout.splitlines() if " => " in l]), len(needles))
 
-    def test_vendored_triple_key_corpus_passes_guard_on_built_prompt(self):
+    def test_vendored_two_word_corpus_passes_guard_on_built_prompt(self):
         corpora = ROOT / "corpora"
         t = v2.NAMED_TESTS["common-word-needle-retrieval"]
         with open(corpora / t["corpus"], encoding="utf-8") as f:
@@ -155,7 +155,7 @@ class TestNeedleGuard(unittest.TestCase):
         needles = d["needles"]
         self.assertEqual({x["kind"] for x in needles}, {"two-word-key"})
         for x in needles:
-            self.assertEqual(x["word"].count("-"), 2, x["word"])
+            self.assertEqual(x["word"].count("-"), 1, x["word"])
         story = v2.load_story()
         hay, _ = v2.build_haystack(needles, story, 1_600_000)
         prompt = hay + "\n\n" + v2.ASK_TEMPLATE.format(n=len(needles)) + "\n"

@@ -117,7 +117,7 @@ class GenerateTests(unittest.TestCase):
         for x in nd:
             self.assertEqual(x.kind, "two-word-key")
             parts = x.word.split("-")
-            self.assertEqual(len(parts), 3, x.word)
+            self.assertEqual(len(parts), 2, x.word)
             self.assertIn(parts[0], lexset)
             self.assertIn(parts[1], lexset)
             self.assertNotEqual(parts[0], parts[1])
@@ -125,14 +125,15 @@ class GenerateTests(unittest.TestCase):
             self.assertGreaterEqual(x.hits_b, cfg.min_word_hits)
             self.assertLessEqual(x.hits_a, cfg.max_word_hits)
             self.assertLessEqual(x.hits_b, cfg.max_word_hits)
-            self.assertEqual(parts[2], str(x.value).zfill(5), x.word)
-            self.assertTrue(len(parts[2]) == 5 and parts[2].isdigit(), parts[2])
-            self.assertNotIn(parts[2], keys, f"duplicate key token: {parts[2]}")
-            keys.add(parts[2])
-            self.assertNotIn(f"{parts[0]}-{parts[1]}", pairs)
-            pairs.add(f"{parts[0]}-{parts[1]}")
+            self.assertTrue(all("a" <= c <= "z" for c in parts[0]))
+            self.assertTrue(all("a" <= c <= "z" for c in parts[1]))
+            self.assertNotIn(x.word, pairs, f"duplicate pair: {x.word}")
+            pairs.add(x.word)
             self.assertNotIn(x.word, words)
             words.add(x.word)
+        values = [x.value for x in nd]
+        self.assertEqual(len(set(values)), len(values))
+        self.assertEqual(keys, set())
         self.assertEqual(sum(1 for x in nd if len(x.word.split("-")) == 1), 0)
         total, triple, grouped, uw, uv = cg.stats(nd)
         self.assertEqual((total, triple, uw, uv), (64, 64, 64, 64))
@@ -225,7 +226,7 @@ class ProveTests(unittest.TestCase):
             rc, lines = cg.prove(corpus, doc)
             self.assertEqual(rc, 0, "\n".join(lines))
             self.assertIn("VERDICT CORPUS_UNAMBIGUOUS", lines[-1])
-            self.assertEqual(sum(1 for l in lines if "[PASS]" in l), 13)
+            self.assertEqual(sum(1 for l in lines if "[PASS]" in l), 12)
             self.assertEqual(sum(1 for l in lines if "[FAIL]" in l), 0)
 
     def test_missing_needle_in_document_is_caught(self):
@@ -249,8 +250,8 @@ class ProveTests(unittest.TestCase):
             self.assertTrue(any("skipped: pass --document" in l for l in lines))
 
     def test_word_shape_rejects_bad_tokens(self):
-        self.assertTrue(cg.word_shape_ok("harbour-stone-12345"))
-        for bad in ["", "-a", "a-", "a--b", "A-b", "a b", "a_b", "harbour-stone-abc", "harbour-stone-1234"]:
+        self.assertTrue(cg.word_shape_ok("harbour-stone"))
+        for bad in ["", "-a", "a-", "a--b", "A-b", "a b", "a_b", "harbour-stone-12345", "harbour-stone-abc", "harbour-stone-1234"]:
             self.assertFalse(cg.word_shape_ok(bad), bad)
 
 

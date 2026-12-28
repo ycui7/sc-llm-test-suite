@@ -6,12 +6,13 @@ Stdlib-only Python port of the original corpus generator.  Subcommands:
   python3 corpus-gen/corpus_gen.py --books FILE ... --n N --seed S --out FILE
   python3 corpus-gen/corpus_gen.py prove --corpus FILE [--document FILE]
 
-Every needle key is TWO COMMON English words plus the ANSWER VALUE as the key
-suffix: `<common_a>-<common_b>-<value>` (e.g. `harbour-stone-35086`).
-Commonness is measured over the same Gutenberg-stripped prose the harness puts
-in the haystack.  Duplicate word pairs are filtered out, never hidden behind a
-random suffix.  Placement is a seeded permutation, so document position is
-decorrelated from index and group.
+Every needle label is TWO COMMON English words: `<common_a>-<common_b>`
+(e.g. `harbour-stone`).  The answer VALUE (unique 5-digit number) is the key
+kept in the corpus JSON `value` field, never embedded in the label (a label
+must not leak its answer).  Commonness is measured over the same
+Gutenberg-stripped prose the harness puts in the haystack.  Duplicate word
+pairs are filtered out, never hidden behind a random suffix.  Placement is a
+seeded permutation, so document position is decorrelated from index and group.
 """
 import argparse
 import json
@@ -264,7 +265,7 @@ def generate(cfg, lex):
             if pair in used_pairs:
                 continue
             value = _unique_value(rng, values)
-            cand = f"{pair}-{value}"
+            cand = pair
             if cand in used:
                 continue
             picks.add(other.word)
@@ -298,7 +299,7 @@ def generate(cfg, lex):
         if pair in used_pairs:
             continue
         value = _unique_value(rng, values)
-        cand = f"{pair}-{value}"
+        cand = pair
         if cand in used or _conflicts(used, cand):
             continue
         if cfg.min_dist > 0 and any(lev(x, cand) < cfg.min_dist for x in isolated):
@@ -396,14 +397,14 @@ def _fmt_pairs(items):
 
 
 def word_shape_ok(w):
-    """<common_a>-<common_b>-<value>: two lowercase alphabetic words and a 5-digit value."""
+    """<common_a>-<common_b>: exactly two lowercase alphabetic words."""
     parts = w.split("-")
-    if len(parts) != 3:
+    if len(parts) != 2:
         return False
-    for part in parts[:2]:
+    for part in parts:
         if not part or not all("a" <= c <= "z" for c in part):
             return False
-    return len(parts[2]) == 5 and all("0" <= c <= "9" for c in parts[2])
+    return True
 
 
 def _digits_ok(v):
@@ -489,25 +490,16 @@ def prove(corpus, document=None):
     words = [w for w, _ in pairs]
     bad_shape = [w for w in words if not word_shape_ok(w)]
     add("word_shape", not bad_shape,
-        f"WORD=^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$ violations={len(bad_shape)} "
+        f"WORD=^[a-z]+-[a-z]+$ violations={len(bad_shape)} "
         f"{_fmt_list(bad_shape[:4])}")
 
-    bad_parts = [w for w in words if len(w.split("-")) != 3]
-    add("key_three_parts", not bad_parts,
-        f"names not <common>-<common>-<key>: {len(bad_parts)} {_fmt_list(bad_parts[:4])}")
+    bad_parts = [w for w in words if len(w.split("-")) != 2]
+    add("key_two_parts", not bad_parts,
+        f"names not <common>-<common>: {len(bad_parts)} {_fmt_list(bad_parts[:4])}")
 
     vals = [v for _, v in pairs]
     bad_val = [v for v in vals if not _digits_ok(v)]
     add("value_shape", not bad_val, f"values not [0-9]{{5}}: {len(bad_val)}")
-
-    mismatched = []
-    for w, v in pairs:
-        suffix = w.rsplit("-", 1)[-1] if w else ""
-        if suffix != v:
-            mismatched.append(f"{w} != {v}")
-    add("key_is_answer_value", not mismatched,
-        f"key suffix must equal answer value: violations={len(mismatched)} "
-        f"{_fmt_list(mismatched[:4])}")
 
     ws = set(words)
     vs = set(vals)
@@ -548,7 +540,7 @@ def prove(corpus, document=None):
         f"violations={len(swallow)} {_fmt_list(swallow[:4])}")
 
     ask_example = "<word> => <number>"
-    ex = extract(f"{SENT_PREFIX}harbour-stone-12345{SENT_MID}12345{SENT_SUFFIX}")
+    ex = extract(f"{SENT_PREFIX}harbour-stone{SENT_MID}12345{SENT_SUFFIX}")
     example_safe = "=> 1" not in ask_example and len(ex) == 1
     add("ask_example_disjoint", example_safe,
         f"literal '<word> => <number>' has no 5-digit right side; probe parse={len(ex)}")
@@ -641,12 +633,13 @@ def main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
             "corpus-gen --books FILE [--books FILE ...] --n N --seed S --out FILE\n"
-            "Every needle key is TWO COMMON English words plus the ANSWER VALUE as\n"
-            "the key suffix: <common_a>-<common_b>-<value> (e.g. harbour-stone-35086).\n"
-            "Single common-word keys are banned (a common word recurs in the story\n"
-            "prose -> unattributable hits).  Duplicate word pairs are filtered out; no\n"
-            "random suffix is generated.  Commonness is measured against the same books\n"
-            "that supply the filler prose.  See AGENTS.md."
+            "Every needle label is TWO COMMON English words: <common_a>-<common_b>\n"
+            "(e.g. harbour-stone); the unique 5-digit answer value is stored in the\n"
+            "JSON value field and never embedded in the label.  Single common-word\n"
+            "labels are banned (a common word recurs in the story prose ->\n"
+            "unattributable hits).  Duplicate word pairs are filtered out; no random\n"
+            "suffix is generated.  Commonness is measured against the same books that\n"
+            "supply the filler prose.  See AGENTS.md."
         ),
     )
     defaults = Config()
@@ -731,7 +724,7 @@ def main(argv=None):
         f"n={total} two-word-key={triple} grouped={grouped} groups={groups} "
         f"unique_words={uw} unique_values={uv}")
     print(
-        f"  key format = <common_a>-<common_b>-<value> | needle common-word frequency band "
+        f"  key format = <common_a>-<common_b> (value separate) | needle common-word frequency band "
         f"(min element): {min_hits}..{max_hits} occurrences")
     if args.out is not None:
         print(f"  wrote {args.out}")
