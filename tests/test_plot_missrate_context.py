@@ -42,6 +42,35 @@ class TestPlotMissrateContext(unittest.TestCase):
             series = pm.collect_series(os.path.join(d, "m-*.json"))
             self.assertEqual([x[0] for x in series["xhigh"]], [32, 128])
 
+    def test_collect_corpora_reads_field_and_named_test_map(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a-32k-high.json"), "w") as f:
+                json.dump({"corpus": "corpus-a.json", "arm": {}}, f)
+            with open(os.path.join(d, "b-128k-high.json"), "w") as f:
+                json.dump({"test": "common-word-needle-128k", "arm": {}}, f)
+            corpora = pm.collect_corpora(os.path.join(d, "*.json"))
+            self.assertIn("corpus-a.json", corpora)
+            self.assertIn("corpus-1024-common-key-128k-s128.json", corpora)
+
+    def test_plot_results_dir_emits_png_for_full_run(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "quick-needle-32k.json"), "w") as f:
+                json.dump({"levels": {"medium": {"recall": 256, "n_expected": 256,
+                                                 "verdict": "PASS"}},
+                           "arms": [{"effort": "medium", "timing": {"total_s": 100.0}}]}, f)
+            with open(os.path.join(d, "quick-needle-64k.json"), "w") as f:
+                json.dump({"levels": {"medium": {"recall": 511, "n_expected": 512,
+                                                 "verdict": "FAIL"}},
+                           "arms": [{"effort": "medium", "timing": {"total_s": 200.0}}]}, f)
+            out = os.path.join(d, "missrate.png")
+            pm.plot_results_dir(d, out, "test model")
+            self.assertTrue(os.path.exists(out))
+            self.assertGreater(os.path.getsize(out), 1000)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_needles_v2 as v2  # noqa: E402
 import needle_report as nr  # noqa: E402
+import plot_missrate_context as pm  # noqa: E402
 
 
 def derive_tokenize_url(base_url):
@@ -87,6 +88,8 @@ def main():
     ap.add_argument("--timeout", type=float, default=7200.0)
     ap.add_argument("--idle-stall-s", type=float, default=1800.0)
     ap.add_argument("--out-dir", default=None)
+    ap.add_argument("--plot-title", default=None,
+                    help="title for missrate.png (e.g. 'vendor/repo [quant] [ctx]')")
     ap.add_argument("--stop-on-fail", action="store_true")
     args = ap.parse_args()
 
@@ -176,6 +179,14 @@ def main():
     rows = [nr.best_arm_row(r["label"], {"levels": r.get("levels") or {}})
             for r in runs]
     print(nr.format_best_table(rows), flush=True)
+    try:
+        plot_path = os.path.join(out_dir, "missrate.png")
+        pm.plot_results_dir(
+            out_dir, plot_path,
+            args.plot_title or f"{args.model} - needle miss rate vs context")
+        print(f"missrate plot: {plot_path}", flush=True)
+    except Exception as e:
+        print(f"WARN: missrate plot not written: {e}", flush=True)
     failed = [r["label"] for r in runs if r["failed"]]
     print(f"LADDER RESULT: {'PASS' if not failed else 'FAIL'} "
           f"({len(runs) - len(failed)}/{len(runs)} rungs PASS; failed context lengths: {failed})",

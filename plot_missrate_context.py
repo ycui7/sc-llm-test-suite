@@ -72,6 +72,32 @@ def collect_series(pattern):
     return out
 
 
+def collect_corpora(pattern):
+    """Return sorted corpus filenames referenced by the result JSONs."""
+    out = set()
+    for path in sorted(glob.glob(pattern)):
+        if not CTX_RE.search(os.path.basename(path)):
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except Exception:
+            continue
+        c = d.get("corpus")
+        if not c:
+            test = d.get("test")
+            if test:
+                try:
+                    import test_needles_v2 as v2
+                    meta = v2.NAMED_TESTS.get(test) or {}
+                    c = meta.get("subset_corpus") or meta.get("corpus")
+                except Exception:
+                    pass
+        if c:
+            out.add(os.path.basename(c))
+    return sorted(out)
+
+
 def _order_efforts(series):
     known = [x for x in EFFORT_ORDER if x in series]
     rest = sorted(k for k in series if k not in EFFORT_ORDER)
@@ -90,17 +116,18 @@ def _font(name, size):
         return __import__("PIL.ImageFont", fromlist=["ImageFont"]).load_default(size)
 
 
-def _draw_panel(img, offset_x, offset_y, width, height, title, series):
+def _draw_panel(img, offset_x, offset_y, width, height, title, series, corpora=None):
     from PIL import ImageDraw
     draw = ImageDraw.Draw(img)
     bg = (255, 255, 255)
     fg = (30, 30, 30)
     grid = (225, 225, 225)
-    f_title = _font("DejaVuSans-Bold.ttf", 28)
+    f_title = _font("DejaVuSans-Bold.ttf", 24 if len(title) <= 62 else 20)
     f_axis = _font("DejaVuSans.ttf", 19)
     f_tick = _font("DejaVuSans.ttf", 16)
     f_small = _font("DejaVuSans.ttf", 14)
-    ml, mr, mt, mb = 105, 45, 95, 95
+    f_corpus = _font("DejaVuSans.ttf", 12)
+    ml, mr, mt, mb = 105, 45, 95, 160
     x0 = offset_x + ml
     x1 = offset_x + width - mr
     y_top = offset_y + mt
@@ -144,7 +171,7 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series):
     draw.text((offset_x + width / 2, offset_y + 45), title,
               font=f_title, fill=fg, anchor="mm")
     draw.text((x0, offset_y + 64), "Missed needles (%)", font=f_axis, fill=fg)
-    draw.text(((x0 + x1) / 2, offset_y + height - 35),
+    draw.text(((x0 + x1) / 2, y_bot + 52),
               "Context length (K tokens, base-2 log scale)", font=f_axis, fill=fg, anchor="mm")
 
     for pct in (0, 20, 40, 60, 80, 100):
@@ -185,14 +212,35 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series):
                      width=3, fill=bg)
         draw.text((leg_x + 45, ly - 3), "EMPTY_CONTENT (100%)", font=f_tick, fill=fg)
 
+    # corpus filenames at the bottom of each panel
+    if corpora:
+        text = "Corpus: " + ", ".join(corpora)
+        lines = []
+        cur = ""
+        for word in text.split(" "):
+            cand = (cur + " " + word).strip()
+            if cur and draw.textlength(cand, font=f_corpus) > (x1 - x0):
+                lines.append(cur)
+                cur = word
+            else:
+                cur = cand
+        if cur:
+            lines.append(cur)
+        cy = y_bot + 82
+        for line in lines:
+            draw.text((x0, cy), line, font=f_corpus, fill=(80, 80, 80))
+            cy += 17
+
 
 def render_png(datasets, out_path):
     from PIL import Image
     panels = len(datasets)
-    pw, ph = 1200, 800
+    pw, ph = 1200, 920
     img = Image.new("RGB", (pw * panels, ph + 55), (255, 255, 255))
-    for i, (title, series) in enumerate(datasets):
-        _draw_panel(img, i * pw, 0, pw, ph, title, series)
+    for i, item in enumerate(datasets):
+        title, series = item[0], item[1]
+        corpora = item[2] if len(item) > 2 else []
+        _draw_panel(img, i * pw, 0, pw, ph, title, series, corpora)
     draw = __import__("PIL.ImageDraw", fromlist=["ImageDraw"]).Draw(img)
     f_note = _font("DejaVuSans.ttf", 15)
     draw.text((20, ph + 18),
@@ -201,6 +249,15 @@ def render_png(datasets, out_path):
               font=f_note, fill=(70, 70, 70))
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     img.save(out_path)
+
+
+def plot_results_dir(results_dir, out_path, title):
+    """Collect result JSONs in a completed run directory and write one PNG."""
+    pattern = os.path.join(results_dir, "*.json")
+    series = collect_series(pattern)
+    corpora = collect_corpora(pattern)
+    render_png([(title, series, corpora)], out_path)
+    return out_path
 
 
 def main():
@@ -214,7 +271,7 @@ def main():
         if "::" not in spec:
             raise SystemExit(f"FATAL: --series must be TITLE::GLOB, got {spec!r}")
         title, pattern = spec.split("::", 1)
-        datasets.append((title, collect_series(pattern)))
+        datasets.append((title, collect_series(pattern), collect_corpora(pattern)))
     render_png(datasets, args.out)
     print(f"wrote {args.out}")
 
