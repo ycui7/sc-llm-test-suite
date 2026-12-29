@@ -19,6 +19,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_needles_v2 as v2  # noqa: E402
+import needle_report as nr  # noqa: E402
 
 
 def derive_tokenize_url(base_url):
@@ -103,10 +104,17 @@ def main():
                 s = json.load(open(save_path, encoding="utf-8"))
                 run["verdict"] = s.get("verdict") or ("PASS" if s.get("ok") else "FAIL")
                 run["passed_at"] = s.get("passed_at") or []
+                timing = {}
+                for a in (s.get("arms") or []):
+                    lv = a.get("effort")
+                    t = (a.get("timing") or {}).get("total_s")
+                    if lv is not None and isinstance(t, (int, float)):
+                        timing[lv] = t
                 run["levels"] = {lv: {"recall": r.get("recall"),
                                       "n_expected": r.get("n_expected"),
                                       "verdict": r.get("verdict"),
-                                      "finish_reason": r.get("finish_reason")}
+                                      "finish_reason": r.get("finish_reason"),
+                                      "elapsed_s": timing.get(lv)}
                                  for lv, r in (s.get("levels") or {}).items()}
             except Exception as e:
                 run["verdict"] = "INSTRUMENT"
@@ -132,10 +140,9 @@ def main():
             break
 
     print("\nQUICK NEEDLE SUMMARY:", flush=True)
-    for r in runs:
-        print(f"  {r['label']:4} verdict={r['verdict']:9} passed_at={r.get('passed_at')} "
-              f"recall_by_effort={ {lv: d.get('recall') for lv, d in (r.get('levels') or {}).items()} }",
-              flush=True)
+    rows = [nr.best_arm_row(r["label"], {"levels": r.get("levels") or {}})
+            for r in runs]
+    print(nr.format_best_table(rows), flush=True)
     failed = [r["label"] for r in runs if r["failed"]]
     print(f"QUICK RESULT: {'PASS' if not failed else 'FAIL'} "
           f"({len(runs) - len(failed)}/{len(runs)} quick rungs PASS; failed: {failed})",

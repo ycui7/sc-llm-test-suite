@@ -394,3 +394,12 @@ with sha256 pins in `test_needles_v2.py`. `validate_needle_corpora.py` verifies
 and proves the vendored subset files directly (fast path), and the quick
 validation receipts are regenerated (2/2 PASS). `.gitignore` no longer ignores
 `corpus/` (the four Gutenberg source books stay tracked). Tests: 147/147 OK.
+
+## 2026-12-29 — best-per-context report table + miss-rate PNG
+
+Owner reporting format: for each context length report only the best thinking-level result; discard the worst level; show Recall, Missed, Miss rate and Elapsed.
+
+* `needle_report.py`: `best_arm_row()` picks the highest-recall level (first listed on a tie; None recall treated as -1), computes missed = expected − recall and miss rate = missed/expected; `format_best_table()` renders the exact markdown table used in reports.
+* `test_needles_v2.py` effort-sweep levels now carry `elapsed_s`; end-of-sweep report prints the one-row best table. `run_needle_quick.py` and `run_needle_length_ladder.py` summaries print the same table for their rungs.
+* `plot_missrate_context.py`: PNG plot of miss rate (%) over context length on a base-2 log x axis, one curve per reasoning level, empty-content arms at 100% with hollow markers; accepts single-arm result JSONs or effort-sweep JSONs. Current Qwen38/Qwen4 plots in `results/needle_missrate_*.png`.
+* Tests: `tests/test_needle_report.py` (5) + `tests/test_plot_missrate_context.py` (2); full suite 154/154 OK.

@@ -19,6 +19,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_needles_v2 as v2  # noqa: E402
+import needle_report as nr  # noqa: E402
 
 
 def derive_tokenize_url(base_url):
@@ -40,6 +41,12 @@ def summarize_summary(summary, target):
                 prompt_tokens = t["prompt_tokens"]
                 break
     verdict = summary.get("verdict") or ("PASS" if summary.get("ok") else "FAIL")
+    timing = {}
+    for a in arms:
+        lv = a.get("effort")
+        t = (a.get("timing") or {}).get("total_s")
+        if lv is not None and isinstance(t, (int, float)):
+            timing[lv] = t
     return {
         "verdict": verdict,
         "passed_at": summary.get("passed_at") or [],
@@ -47,7 +54,7 @@ def summarize_summary(summary, target):
         "target_prompt_tokens": target,
         "levels": {lv: {"recall": r.get("recall"), "n_expected": r.get("n_expected"),
                         "verdict": r.get("verdict"), "finish_reason": r.get("finish_reason"),
-                        "exit": r.get("exit")}
+                        "exit": r.get("exit"), "elapsed_s": timing.get(lv)}
                    for lv, r in levels.items()},
         "pretest_passed_level": (summary.get("pretest") or {}).get("passed_level"),
         "pretest_rows": (summary.get("pretest") or {}).get("rows"),
@@ -166,11 +173,9 @@ def main():
             break
 
     print("\nNEEDLE PROMPT-LENGTH LADDER SUMMARY:", flush=True)
-    for r in runs:
-        best = {lv: d.get("recall") for lv, d in (r.get("levels") or {}).items()
-                if d.get("recall") is not None}
-        print(f"  {r['label']:5} verdict={r['verdict']:9} passed_at={r.get('passed_at')} "
-              f"prompt_tokens={r.get('prompt_tokens')} recall_by_effort={best}", flush=True)
+    rows = [nr.best_arm_row(r["label"], {"levels": r.get("levels") or {}})
+            for r in runs]
+    print(nr.format_best_table(rows), flush=True)
     failed = [r["label"] for r in runs if r["failed"]]
     print(f"LADDER RESULT: {'PASS' if not failed else 'FAIL'} "
           f"({len(runs) - len(failed)}/{len(runs)} rungs PASS; failed context lengths: {failed})",

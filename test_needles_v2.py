@@ -67,6 +67,7 @@ import urllib.request
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import needle_report as nr  # noqa: E402
 from qc_common import (build_chat_payload, lane_running_requests,  # noqa: E402
                        wait_lane_idle, numeric_summary, build_timing, timing_line,
                        openai_base)
@@ -1318,15 +1319,16 @@ def run_effort_sweep(args, prompt, needles, budget):
         per[lvl] = {"recall": (g.get("strict_recall") if g else None),
                     "n_expected": n_exp, "verdict": verdict,
                     "finish_reason": (g.get("finish_reason") if g else None),
-                    "fatal": rec.get("fatal"), "exit": code}
+                    "fatal": rec.get("fatal"), "exit": code,
+                    "elapsed_s": (rec.get("timing") or {}).get("total_s")}
         print(f"EFFORT {lvl}: recall={per[lvl]['recall']}/{n_exp} verdict={verdict} "
               f"finish={per[lvl]['finish_reason']} exit={code}", flush=True)
     passed = [lv for lv in inc if per[lv]["verdict"] == "PASS"]
     ok = bool(passed)
-    print("\nEFFORT-SWEEP TABLE:", flush=True)
-    for lv in inc:
-        print(f"  {lv:7} recall={per[lv]['recall']}/{per[lv]['n_expected']} "
-              f"verdict={per[lv]['verdict']}", flush=True)
+    meta = NAMED_TESTS.get(args.test) or {}
+    ctx_label = meta.get("length_label") or meta.get("quick_label") or label
+    print("\nBEST RESULT TABLE:", flush=True)
+    print(nr.format_best_table([nr.best_arm_row(ctx_label, {"levels": per})]), flush=True)
     print(f"EFFORT-SWEEP VERDICT {'PASS' if ok else 'FAIL'} (passed_at={passed})", flush=True)
     summary = {"suite": "needles-v2", "mode": "effort-sweep",
                "test": label, "ok": ok, "verdict": "PASS" if ok else "FAIL",

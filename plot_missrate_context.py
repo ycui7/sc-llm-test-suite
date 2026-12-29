@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Plot needle miss rate vs context length, one curve per reasoning effort.
+
+Inputs are needle result JSONs from the suite (single-arm `*.json` with an
+`arm` grade block, or effort-sweep JSONs with a `levels` block). X axis is a
+base-2 log scale over context length. Empty-content arms (no scored answer)
+are plotted at 100% missed and flagged in the footer.
+
+Usage:
+  python3 plot_missrate_context.py \
+    --series "Qwen3.8-27B TP2 MTP=/path/qwen38-*.json" \
+    --series "Qwen4-35B-A3B RadixArk TP2=/path/qwen4-*.json" \
+    --out missrate.png
+"""
+import argparse
+import glob
+import json
+import math
+import os
+import re
+from decimal import Decimal, ROUND_HALF_UP
+
+N_EXPECT = {32: 256, 64: 512, 128: 1024, 192: 1536, 256: 2048, 384: 3072}
+CTX_RE = re.compile(r"-(32k|64k|128k|192k|256k|384k)(?:-([a-z0-9_]+))?\.json$")
+EFFORT_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+COLORS = {
+    "off": (120, 120, 120),
+    "minimal": (160, 160, 160),
+    "low": (0, 150, 136),
+    "medium": (31, 119, 180),
+    "high": (44, 160, 44),
+    "xhigh": (230, 85, 13),
+    "max": (148, 103, 189),
+}
+FONT_DIR = "/usr/share/fonts/truetype/dejavu"
+
+
+def _miss_pct(recall, expected):
+    if recall is None or not expected:
+        return 100.0
+    return (expected - recall) / expected * 100.0
+
+
+def collect_series(pattern):
+    """Return {effort: [(context_k, miss_pct), ...]} sorted by context."""
+    out = {}
+    for path in sorted(glob.glob(pattern)):
+        base = os.path.basename(path)
+        m = CTX_RE.search(base)
+        if not m:
+            continue
+        ctx = int(m.group(1)[:-1])
+        try:
+            with open(path, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except Exception:
+            continue
+        levels = d.get("levels")
+        if isinstance(levels, dict) and levels:
+            for lv, r in levels.items():
+                n = r.get("n_expected") or N_EXPECT.get(ctx)
+                out.setdefault(lv, []).append((ctx, _miss_pct(r.get("recall"), n)))
+            continue
+        if d.get("arm") is None:
+            continue
+        effort = m.group(2) or d.get("reasoning_effort") or "default"
+        g = (d.get("arm") or {}).get("grade") or {}
+        n = g.get("n_expected") or N_EXPECT.get(ctx)
+        out.setdefault(effort, []).append((ctx, _miss_pct(g.get("strict_recall"), n)))
+    for lv in out:
+        out[lv].sort(key=lambda x: x[0])
+    return out
+
+
+def _order_efforts(series):
+    known = [x for x in EFFORT_ORDER if x in series]
+    rest = sorted(k for k in series if k not in EFFORT_ORDER)
+    return known + rest
+
+
+def _fmt_pct(p):
+    return f"{Decimal(str(p)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}%"
+
+
+def _font(name, size):
+    try:
+        return __import__("PIL.ImageFont", fromlist=["ImageFont"]).truetype(
+            os.path.join(FONT_DIR, name), size)
+    except Exception:
+        return __import__("PIL.ImageFont", fromlist=["ImageFont"]).load_default(size)
+
+
+def _draw_panel(img, offset_x, offset_y, width, height, title, series):
+    from PIL import ImageDraw
+    draw = ImageDraw.Draw(img)
+    bg = (255, 255, 255)
+    fg = (30, 30, 30)
+    grid = (225, 225, 225)
+    f_title = _font("DejaVuSans-Bold.ttf", 28)
+    f_axis = _font("DejaVuSans.ttf", 19)
+    f_tick = _font("DejaVuSans.ttf", 16)
+    f_small = _font("DejaVuSans.ttf", 14)
+    ml, mr, mt, mb = 105, 45, 95, 95
+    x0 = offset_x + ml
+    x1 = offset_x + width - mr
+    y_top = offset_y + mt
+    y_bot = offset_y + height - mb
+
+    efforts = _order_efforts(series)
+    all_ctx = sorted({c for lv in efforts for c, _ in series[lv]})
+    if not all_ctx:
+        draw.text((offset_x + width / 2, offset_y + height / 2),
+                  "no data", font=f_axis, fill=fg, anchor="mm")
+        return
+    lo = math.log2(min(all_ctx)) - 0.18
+    hi = math.log2(max(all_ctx)) + 0.18
+
+    def xp(ctx):
+        return x0 + (math.log2(ctx) - lo) / (hi - lo) * (x1 - x0)
+
+    def yp(pct):
+        return y_bot - pct / 105.0 * (y_bot - y_top)
+
+    def _marker(x, y, shape_idx, color, hollow=False):
+        r = 7
+        box = [x - r, y - r, x + r, y + r]
+        if hollow:
+            if shape_idx % 4 == 0:
+                draw.ellipse(box, outline=color, width=3, fill=bg)
+            elif shape_idx % 4 == 1:
+                draw.rectangle(box, outline=color, width=3, fill=bg)
+            else:
+                draw.polygon([(x, y - r), (x + r, y + r), (x - r, y + r)],
+                             outline=color, fill=bg)
+            return
+        if shape_idx % 4 == 0:
+            draw.ellipse(box, fill=color, outline=bg, width=1)
+        elif shape_idx % 4 == 1:
+            draw.rectangle(box, fill=color, outline=bg, width=1)
+        else:
+            draw.polygon([(x, y - r), (x + r, y + r), (x - r, y + r)],
+                         fill=color, outline=bg)
+
+    draw.text((offset_x + width / 2, offset_y + 45), title,
+              font=f_title, fill=fg, anchor="mm")
+    draw.text((x0, offset_y + 64), "Missed needles (%)", font=f_axis, fill=fg)
+    draw.text(((x0 + x1) / 2, offset_y + height - 35),
+              "Context length (K tokens, base-2 log scale)", font=f_axis, fill=fg, anchor="mm")
+
+    for pct in (0, 20, 40, 60, 80, 100):
+        y = yp(pct)
+        draw.line([(x0, y), (x1, y)], fill=grid, width=1)
+        draw.text((x0 - 12, y), f"{pct}%", font=f_tick, fill=fg, anchor="rm")
+    for ctx in all_ctx:
+        x = xp(ctx)
+        draw.line([(x, y_top), (x, y_bot)], fill=grid, width=1)
+        draw.text((x, y_bot + 28), f"{ctx}K", font=f_tick, fill=fg, anchor="mm")
+    draw.line([(x0, y_top), (x0, y_bot), (x1, y_bot)], fill=fg, width=2)
+
+    leg_x = x0 + 14
+    leg_y = y_top + 14
+    for i, lv in enumerate(efforts):
+        color = COLORS.get(lv, (80, 80, 120))
+        pts = series[lv]
+        xy = [(xp(c), yp(p)) for c, p in pts]
+        if len(xy) > 1:
+            draw.line(xy, fill=color, width=4)
+        for idx, (x, y) in enumerate(xy):
+            hollow = pts[idx][1] >= 99.9
+            _marker(x, y, i, color, hollow=hollow)
+            left_right = 1 if i % 2 == 0 else -1
+            tx = x + 10 * left_right
+            ty = y - 20 if y > y_top + 34 else y + 10
+            draw.text((tx, ty), _fmt_pct(pts[idx][1]), font=f_small,
+                      fill=color, anchor="la" if left_right > 0 else "ra")
+        # legend entry
+        ly = leg_y + i * 27
+        draw.line([(leg_x, ly + 9), (leg_x + 34, ly + 9)], fill=color, width=5)
+        _marker(leg_x + 17, ly + 9, i, color)
+        draw.text((leg_x + 45, ly + 2), lv, font=f_tick, fill=fg)
+    # hollow-marker legend key (only needed when a panel has an empty-content point)
+    if any(p >= 99.9 for lv in efforts for _, p in series[lv]):
+        ly = leg_y + len(efforts) * 27 + 5
+        draw.ellipse([leg_x + 10, ly, leg_x + 24, ly + 14], outline=(90, 90, 90),
+                     width=3, fill=bg)
+        draw.text((leg_x + 45, ly - 3), "EMPTY_CONTENT (100%)", font=f_tick, fill=fg)
+
+
+def render_png(datasets, out_path):
+    from PIL import Image
+    panels = len(datasets)
+    pw, ph = 1200, 800
+    img = Image.new("RGB", (pw * panels, ph + 55), (255, 255, 255))
+    for i, (title, series) in enumerate(datasets):
+        _draw_panel(img, i * pw, 0, pw, ph, title, series)
+    draw = __import__("PIL.ImageDraw", fromlist=["ImageDraw"]).Draw(img)
+    f_note = _font("DejaVuSans.ttf", 15)
+    draw.text((20, ph + 18),
+              "Miss rate = missed needles / expected needles. EMPTY_CONTENT arms "
+              "(no scored answer) are plotted at 100% and drawn as hollow markers.",
+              font=f_note, fill=(70, 70, 70))
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    img.save(out_path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--series", action="append", required=True,
+                    help="TITLE::GLOB (repeatable; one panel per --series)")
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+    datasets = []
+    for spec in args.series:
+        if "::" not in spec:
+            raise SystemExit(f"FATAL: --series must be TITLE::GLOB, got {spec!r}")
+        title, pattern = spec.split("::", 1)
+        datasets.append((title, collect_series(pattern)))
+    render_png(datasets, args.out)
+    print(f"wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()
