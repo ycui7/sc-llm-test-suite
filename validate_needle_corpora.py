@@ -125,6 +125,8 @@ def main():
             row = {"test": name, "length": label.upper(), "quick_excerpt": True,
                    "source_corpus_file": meta["corpus"],
                    "source_corpus_sha256": meta["sha256"],
+                   "subset_corpus_file": meta.get("subset_corpus"),
+                   "subset_sha256": meta.get("subset_sha256"),
                    "expected_needles": meta["excerpt_needles"],
                    "approx_prompt_tokens": meta.get("approx_prompt_tokens"),
                    "context_length_exact": False,
@@ -164,16 +166,16 @@ def main():
                           f"extra={g['extra'][:5]} not_once={g['not_once'][:5]}", flush=True)
                     continue
 
-                subset_path = os.path.join(doc_dir, f"{label}.subset-corpus.json")
-                subset_corpus = dict(corpus)
-                subset_corpus["needles"] = needles
-                params = dict(corpus.get("params") or {})
-                params["n"] = len(needles)
-                subset_corpus["params"] = params
-                with open(subset_path, "w", encoding="utf-8") as f:
-                    json.dump(subset_corpus, f)
+                # The excerpted subset corpus is vendored in the repo; verify it
+                # against the source-derived needles, then prove it directly.
+                sub_path = os.path.join(HERE, "corpora", meta["subset_corpus"])
+                v2.verify_corpus_sha(sub_path, meta["subset_sha256"])
+                sub_corpus = v2.load_corpus(sub_path)
+                if sub_corpus["needles"] != needles:
+                    raise SystemExit(f"vendored subset corpus {meta['subset_corpus']} "
+                                     f"does not match the excerpt needles")
                 prove_ok, prove_rc, cpass, cfail = run_prove(
-                    args.corpus_gen_script, subset_path, doc_path)
+                    args.corpus_gen_script, sub_path, doc_path)
                 row["prove_verdict"] = "CORPUS_UNAMBIGUOUS" if prove_ok else "CORPUS_AMBIGUOUS"
                 row["prove_rc"] = prove_rc
                 row["prove_checks_passed"] = cpass

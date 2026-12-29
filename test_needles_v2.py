@@ -182,10 +182,19 @@ QUICK_EXCERPT_TESTS = [
     ("32k", "quick-needle-32k", 256, 32_000),
     ("64k", "quick-needle-64k", 512, 64_000),
 ]
+QUICK_SUBSET_CORPORA = {
+    "quick-needle-32k": ("corpus-256-common-key-32k-s384.json",
+                         "3a9629fe31e5b61edf508063c12b9ad266ebf9275f43069432b3adaa4644cd0b"),
+    "quick-needle-64k": ("corpus-512-common-key-64k-s384.json",
+                         "834ce944b0c21fd72c00c1abbb34d12cb6c845eca31dac0c56728ed5bee5f1b0"),
+}
 for _label, _name, _excerpt_needles, _approx_tokens in QUICK_EXCERPT_TESTS:
+    _subset = QUICK_SUBSET_CORPORA[_name]
     NAMED_TESTS[_name] = {
         "corpus": "corpus-3072-common-key-384k-s384.json",
         "sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+        "subset_corpus": _subset[0],
+        "subset_sha256": _subset[1],
         "excerpt_needles": _excerpt_needles,
         "excerpt_index": "reference/common-word-needle-384k.excerpt-index.json",
         "excerpt_reference": "reference/common-word-needle-384k.haystack.txt",

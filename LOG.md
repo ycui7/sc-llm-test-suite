@@ -382,3 +382,15 @@ as their deterministic random number).
 * Pins, quick excerpt meta, reference haystack/index (32K prefix_end_byte=
   138739, 64K=277161) and qwen38-27b validation receipts regenerated (6/6
   PASS). Docs: AGENTS.md seed section, README named-test row.
+
+
+## 2026-12-28 — quick excerpt corpora vendored in repo
+
+Owner directive: the corpus must be part of the repo. The 32K/64K quick
+excerpt subsets are now checked in as first-class corpus files:
+`corpora/corpus-256-common-key-32k-s384.json` (256 needles, sha 3a9629fe…)
+and `corpora/corpus-512-common-key-64k-s384.json` (512 needles, sha 834ce944…),
+with sha256 pins in `test_needles_v2.py`. `validate_needle_corpora.py` verifies
+and proves the vendored subset files directly (fast path), and the quick
+validation receipts are regenerated (2/2 PASS). `.gitignore` no longer ignores
+`corpus/` (the four Gutenberg source books stay tracked). Tests: 147/147 OK.

@@ -121,6 +121,9 @@ class TestNamedRegistry(unittest.TestCase):
             ref_path = CORPORA / t["excerpt_reference"]
             self.assertTrue(idx_path.exists(), name)
             self.assertTrue(ref_path.exists(), name)
+            sub_path = CORPORA / t["subset_corpus"]
+            self.assertTrue(sub_path.exists(), name)
+            self.assertEqual(v2.corpus_sha256(str(sub_path)), t["subset_sha256"], name)
             idx = json.loads(idx_path.read_text())
             self.assertEqual(idx["source_sha256"], t["sha256"])
             self.assertEqual(idx["total_needles"], 3072)
@@ -132,8 +135,11 @@ class TestNamedRegistry(unittest.TestCase):
             prefix, words, ex_target, _idx = v2.load_excerpt_reference(meta)
             corpus = json.loads((CORPORA / longest["corpus"]).read_text())
             subset = [x for x in corpus["needles"] if x["word"] in words]
+            subset.sort(key=lambda x: x["pos"])
             self.assertEqual(len(subset), needles)
             self.assertEqual(len(words), needles)
+            sub_doc = json.loads(sub_path.read_text())
+            self.assertEqual(sub_doc["needles"], subset, name)
             for x in subset:
                 self.assertEqual(prefix.count(v2.needle_line(x)), 1)
             self.assertEqual(prefix.count("The archive entry for"), needles)
