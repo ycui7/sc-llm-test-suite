@@ -108,7 +108,7 @@ CORPORA_DIR = os.path.join(HERE, "corpora")
 # the sha256 pinned here; the suite verifies the sha BEFORE any engine call,
 # so a silently edited corpus can never produce a comparable arm.
 #   * common-word-needle-retrieval: 2048 common English words (7/8 real +
-#     1/8 codeword), corpus-gen seed 42. sha given by the owner directive.
+#     1/8 codeword), corpus-gen seed 314159 (seed 42 is banned: models default to it).
 #   * codeword-needle-retrieval: 2048 codewords stratified uniform over
 #     ENGINE TOKEN count 5..64 (fields: tokens, letters, pos), seed 5150.
 # N1-N5 lesson: arms that saved only grades became unprovable. Every run of a
@@ -121,8 +121,8 @@ CORPORA_DIR = os.path.join(HERE, "corpora")
 # ---------------------------------------------------------------------------
 NAMED_TESTS = {
     "common-word-needle-retrieval": {
-        "corpus": "corpus-2048-common-key-s42.json",
-        "sha256": "10b2b9a511ac2e562c2154957bfe7f89a233a98f7fdcd9bf8b98b452d0e6c942",
+        "corpus": "corpus-2048-common-key-s314159.json",
+        "sha256": "80281064c210aaad2ad13d7cb3682af09e3082efcc8169d00683ac38c3a79f21",
         "reports": ["recall", "absent", "fabricated", "duplicates", "position_deciles"],
     },
     "codeword-needle-retrieval": {
@@ -147,14 +147,14 @@ NAMED_TESTS = {
 # ---------------------------------------------------------------------------
 LENGTH_NEEDLES_PER_128K = 1024
 LENGTH_LADDER = [
-    ("128k", "common-word-needle-128k", "corpus-1024-common-key-128k.json",
-     "d7e4afb7cbb4ea110334574a63eb3f17adffc62732d7d8d64feffad858d0795a", 128_000),
-    ("192k", "common-word-needle-192k", "corpus-1536-common-key-192k.json",
-     "27906e58c8d20c4c004358e90932be6cfda8346866a96336a77ba337e6025373", 192_000),
-    ("256k", "common-word-needle-256k", "corpus-2048-common-key-256k.json",
-     "95c7e9fa846a5bac179360c71508ecf1f9219dc88d2bdc02fb249bdc898a3199", 256_000),
-    ("384k", "common-word-needle-384k", "corpus-3072-common-key-384k.json",
-     "2ee029116709088c91d121a5ab5406e5824f1fcbfa4901c2b0db3eeaac451cc0", 384_000),
+    ("128k", "common-word-needle-128k", "corpus-1024-common-key-128k-s128.json",
+     "d691ce8da1d127d5a5545857c01a9799537a7046c7e83d461721b6ab2ff0d440", 128_000),
+    ("192k", "common-word-needle-192k", "corpus-1536-common-key-192k-s192.json",
+     "70b2bea18eb5968c09efc25c2f2c369c79f38eabf048b8ff1d90331c8c9ef78a", 192_000),
+    ("256k", "common-word-needle-256k", "corpus-2048-common-key-256k-s256.json",
+     "79db17817f139b6e81c0382db3cc670cca2dd03bd72d724d281d81d8290a3aa3", 256_000),
+    ("384k", "common-word-needle-384k", "corpus-3072-common-key-384k-s384.json",
+     "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a", 384_000),
 ]
 for _label, _name, _file, _sha, _target in LENGTH_LADDER:
     _n = _target * LENGTH_NEEDLES_PER_128K // 128_000
@@ -184,8 +184,8 @@ QUICK_EXCERPT_TESTS = [
 ]
 for _label, _name, _excerpt_needles, _approx_tokens in QUICK_EXCERPT_TESTS:
     NAMED_TESTS[_name] = {
-        "corpus": "corpus-3072-common-key-384k.json",
-        "sha256": "2ee029116709088c91d121a5ab5406e5824f1fcbfa4901c2b0db3eeaac451cc0",
+        "corpus": "corpus-3072-common-key-384k-s384.json",
+        "sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
         "excerpt_needles": _excerpt_needles,
         "excerpt_index": "reference/common-word-needle-384k.excerpt-index.json",
         "excerpt_reference": "reference/common-word-needle-384k.haystack.txt",

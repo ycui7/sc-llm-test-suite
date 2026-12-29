@@ -255,5 +255,25 @@ class ProveTests(unittest.TestCase):
             self.assertFalse(cg.word_shape_ok(bad), bad)
 
 
+class SeedTests(unittest.TestCase):
+    def test_common_lexicon_is_seeded_and_repeatable(self):
+        stats = cg.lexicon_stats(fixture_text())
+        base = dict(n=64, seed=7, interference_frac=0.15, group_size=3,
+                    min_dist=2, min_len=5, max_len=12, min_word_hits=10,
+                    max_word_hits=900, max_lexicon=5000)
+        a = [l.word for l in cg.common_lexicon(stats, cg.Config(**base))]
+        b = [l.word for l in cg.common_lexicon(stats, cg.Config(**base))]
+        self.assertEqual(a, b)
+        c = [l.word for l in cg.common_lexicon(stats, cg.Config(**dict(base, seed=8)))]
+        self.assertEqual(sorted(a), sorted(c))
+        self.assertNotEqual(a, c)
+
+    def test_seeded_out_path_embeds_seed(self):
+        self.assertEqual(cg.seeded_out_path("/x/corpus-2048-common-key.json", 314159),
+                         "/x/corpus-2048-common-key-s314159.json")
+        self.assertEqual(cg.seeded_out_path("/x/a-s42.json", 42), "/x/a-s42.json")
+        self.assertEqual(cg.seeded_out_path("/x/a", 9), "/x/a-s9")
+
+
 if __name__ == "__main__":
     unittest.main()

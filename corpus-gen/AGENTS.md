@@ -50,6 +50,17 @@ false "fabricated codeword" counts.
    grouped class is spread across the archive.
 7. Undersized lexicon or impossible distance constraint fails loudly — filters never silently relax.
 
+## Seed and the common-word list
+
+The seed drives BOTH the common-word list and the needle draws: `common_lexicon`
+filters the common-band vocabulary, sorts it deterministically, then shuffles it
+with the seed (and truncates to `--max-lexicon`). Same seed => identical list;
+a new seed => a seemingly random order/list. **Never use 42 as a seed** (models
+default to 42 as their deterministic random number). The seed must appear in
+the corpus filename for tracking: the generator appends `-s<seed>` automatically
+(e.g. `corpus-2048-common-key-s314159.json`). `--dump-lexicon FILE` writes the
+seeded common-word list (one word per line) for audit.
+
 ## Run it
 
 Python 3 standard library only — no third-party packages, no Rust toolchain:
@@ -59,7 +70,8 @@ cd ..   # repo root
 python3 corpus-gen/corpus_gen.py \
     --books corpus/moby_dick.txt --books corpus/great_expectations.txt \
     --books corpus/pride_and_prejudice.txt --books corpus/sherlock_holmes.txt \
-    --n 2048 --seed 42 --out corpora/corpus-2048-common-key-s42.json
+    --n 2048 --seed 314159 --out corpora/corpus-2048-common-key.json
+# -> writes corpora/corpus-2048-common-key-s314159.json
 ```
 
 Run the test suite:
@@ -76,10 +88,10 @@ cd ..   # repo root
 python3 test_needles_v2.py --test common-word-needle-retrieval --model m --out-prefix /tmp/x \
     --dump-document /tmp/prompt.document --dry-run
 # 2. deterministic prompt proof (all checks incl. keys_once_in_document)
-python3 corpus-gen/corpus_gen.py prove --corpus corpora/corpus-2048-common-key-s42.json \
+python3 corpus-gen/corpus_gen.py prove --corpus corpora/corpus-2048-common-key-s314159.json \
     --document /tmp/prompt.document
 # 3. needle guard (every needle retrieved from corpus+prompt; missing/duplicate captured)
-python3 needle_guard.py --corpus corpora/corpus-2048-common-key-s42.json --document /tmp/prompt.document
+python3 needle_guard.py --corpus corpora/corpus-2048-common-key-s314159.json --document /tmp/prompt.document
 ```
 
 The harness runs `needle_guard.guard()` itself on the built prompt and refuses (exit 10, no request

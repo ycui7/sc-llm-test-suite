@@ -359,3 +359,26 @@ filtered out to guarantee uniqueness; no random key/number suffix.
   (32K prefix_end_byte=138417, 64K=277321).
 * qwen38-27b validation receipts regenerated: 6/6 PASS.
 * Full unittest suite: 145/145 OK.
+
+
+## 2026-12-28 — seed-driven common-word list + seed in corpus filenames
+
+Owner rulings: (1) the seed must regenerate the common-word list — repeatable
+per seed, seemingly random when the seed changes; (2) the seed must appear in
+the corpus filename for tracking; (3) seed 42 is banned (models default to 42
+as their deterministic random number).
+
+* corpus_gen.common_lexicon now shuffles the common-band vocabulary with the
+  seed (Rng(seed ^ 0x5EED5EED)) before truncating to max_lexicon: same seed =>
+  identical list/order, any seed change => different order/list. Default seed
+  is 314159 (was 42). `--dump-lexicon FILE` writes the seeded word list.
+* `seeded_out_path()` auto-appends `-s<seed>` to `--out` (idempotent) so every
+  generated corpus filename carries its seed.
+* Main corpus regenerated at seed 314159: corpus-2048-common-key-s314159.json
+  (sha 80281064…9f21); ladder corpora renamed with seed:
+  corpus-1024-common-key-128k-s128.json, corpus-1536-common-key-192k-s192.json,
+  corpus-2048-common-key-256k-s256.json, corpus-3072-common-key-384k-s384.json;
+  superseded 2048 ladder copies likewise carry -s<seed>.
+* Pins, quick excerpt meta, reference haystack/index (32K prefix_end_byte=
+  138739, 64K=277161) and qwen38-27b validation receipts regenerated (6/6
+  PASS). Docs: AGENTS.md seed section, README named-test row.

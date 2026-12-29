@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_needles_v2 as v2  # noqa: E402
 
-SOURCE_CORPUS = os.path.join(HERE, "corpora", "corpus-3072-common-key-384k.json")
+SOURCE_CORPUS = os.path.join(HERE, "corpora", "corpus-3072-common-key-384k-s384.json")
 REF_DIR = os.path.join(HERE, "corpora", "reference")
 REF_TEXT = os.path.join(REF_DIR, "common-word-needle-384k.haystack.txt")
 INDEX_PATH = os.path.join(REF_DIR, "common-word-needle-384k.excerpt-index.json")

@@ -151,7 +151,9 @@ def prepare_text(raw):
 
 def common_lexicon(stats, cfg):
     """Keep only COMMON words: frequent enough to be ordinary, not a stopword, mostly lowercase,
-    inside the length band.  Deterministic order: frequency descending, word ascending."""
+    inside the length band.  The seed decides the word-list order (same seed => identical
+    list, different seed => a seemingly random order) and, when the pool exceeds
+    `max_lexicon`, the seeded shuffle also decides which words are kept."""
     v = []
     for l in stats.values():
         w = l.word
@@ -162,6 +164,10 @@ def common_lexicon(stats, cfg):
                 and l.lower >= l.cap):
             v.append(l)
     v.sort(key=lambda l: (-l.total(), l.word))
+    rng = Rng(int(cfg.seed) ^ 0x5EED5EED)
+    for i in range(len(v) - 1, 0, -1):
+        j = rng.below(i + 1)
+        v[i], v[j] = v[j], v[i]
     return v[:cfg.max_lexicon]
 
 
@@ -172,7 +178,7 @@ Needle = namedtuple(
 
 
 class Config:
-    def __init__(self, n=2048, seed=42, interference_frac=0.10, group_size=3,
+    def __init__(self, n=2048, seed=314159, interference_frac=0.10, group_size=3,
                  min_dist=3, min_len=5, max_len=10, min_word_hits=20,
                  max_word_hits=400, max_lexicon=6000):
         self.n = n
@@ -593,6 +599,21 @@ def prove(corpus, document=None):
 # CLI
 # ---------------------------------------------------------------------------
 
+def seeded_out_path(path, seed):
+    """Corpus filenames carry the seed for tracking: insert `-s<seed>` before `.json`
+    (or append it) unless the basename already ends with that seed suffix."""
+    base = os.path.basename(path)
+    suffix = f"-s{int(seed)}"
+    if base.endswith(".json"):
+        stem = base[:-5]
+        if stem.endswith(suffix):
+            return path
+        return os.path.join(os.path.dirname(path), stem + suffix + ".json")
+    if base.endswith(suffix):
+        return path
+    return os.path.join(os.path.dirname(path), base + suffix)
+
+
 def _num(s, flag):
     try:
         return int(s)
@@ -655,7 +676,11 @@ def main(argv=None):
     ap.add_argument("--max-lexicon", type=int, default=defaults.max_lexicon)
     ap.add_argument("--books", action="append", default=[],
                     help="reference prose file (repeatable; at least one required)")
-    ap.add_argument("--out", default=None, help="write JSON here (default: stdout)")
+    ap.add_argument("--out", default=None,
+                    help="write JSON here (default: stdout); -s<seed> is appended to the "
+                         "filename automatically unless already present")
+    ap.add_argument("--dump-lexicon", default=None,
+                    help="write the seeded common-word list (one word per line) here")
     args = ap.parse_args(argv)
 
     if not args.books:
@@ -703,13 +728,23 @@ def main(argv=None):
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
 
-    doc = to_json(cfg, len(lex), needles)
-    if args.out is not None:
+    if args.dump_lexicon:
         try:
-            with open(args.out, "w", encoding="utf-8") as f:
+            with open(args.dump_lexicon, "w", encoding="utf-8") as f:
+                f.write("\n".join(l.word for l in lex) + "\n")
+        except OSError as e:
+            print(f"ERROR: cannot write {args.dump_lexicon}: {e}", file=sys.stderr)
+            sys.exit(1)
+        print(f"  wrote lexicon list ({len(lex)} words, seed {cfg.seed}) to {args.dump_lexicon}")
+
+    doc = to_json(cfg, len(lex), needles)
+    out_path = seeded_out_path(args.out, cfg.seed) if args.out is not None else None
+    if out_path is not None:
+        try:
+            with open(out_path, "w", encoding="utf-8") as f:
                 f.write(doc)
         except OSError as e:
-            print(f"ERROR: cannot write {args.out}: {e}", file=sys.stderr)
+            print(f"ERROR: cannot write {out_path}: {e}", file=sys.stderr)
             sys.exit(1)
     else:
         sys.stdout.write(doc)
@@ -726,8 +761,8 @@ def main(argv=None):
     print(
         f"  key format = <common_a>-<common_b> (value separate) | needle common-word frequency band "
         f"(min element): {min_hits}..{max_hits} occurrences")
-    if args.out is not None:
-        print(f"  wrote {args.out}")
+    if out_path is not None:
+        print(f"  wrote {out_path}")
 
 
 if __name__ == "__main__":
