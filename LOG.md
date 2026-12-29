@@ -395,6 +395,12 @@ and proves the vendored subset files directly (fast path), and the quick
 validation receipts are regenerated (2/2 PASS). `.gitignore` no longer ignores
 `corpus/` (the four Gutenberg source books stay tracked). Tests: 147/147 OK.
 
+## 2026-12-29 — legacy needle contract + uniform placement
+
+* Harness contract updated (owner directive): haystack sentence is `The secret codeword for <word> is the number <number>.`; grader matches `<word>: <number>` (legacy LINE_RE, content-only). The ask lists the same sentence.
+* Needles now uniformly distributed across the context: `build_haystack` cuts story text into n equal character chunks and plants needle i (ordered by `pos`) at the start of chunk i; receipt requires max gap <= 2x expected 1/n gap and exposes `uniform` (true). Reference excerpt haystack/index rebuilt (32K prefix_end_byte=153973, 64K=308440).
+* Tests: `tests/test_needles_v2_named.py` gains `TestAnswerContractAndUniformPlacement` (3 tests); guard/corpus-gen/fake-endpoint/timing fixtures updated to `word: value` contract.
+
 ## 2026-12-29 — best-per-context report table + miss-rate PNG
 
 Owner reporting format: for each context length report only the best thinking-level result; discard the worst level; show Recall, Missed, Miss rate and Elapsed.

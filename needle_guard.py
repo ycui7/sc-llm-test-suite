@@ -26,8 +26,8 @@ import re
 import sys
 
 NEEDLE_SENT_RE = re.compile(
-    r"The archive entry for (\S+) carries the number (\d{5})\.")
-ANSWER_LINE_RE = re.compile(r"^[ \t]*(\S+)[ \t]*=>[ \t]*(\d{5})[ \t]*$", re.M)
+    r"The secret codeword for (\S+) is the number (\d{5})\.")
+ANSWER_LINE_RE = re.compile(r"^[ \t]*(\S+)[ \t]*:[ \t]*(\d{5})[ \t]*$", re.M)
 
 
 def load_corpus_needles(path):
@@ -124,7 +124,7 @@ def main(argv=None):
     ap.add_argument("--corpus", required=True, help="needle corpus JSON")
     ap.add_argument("--document", help="the exact prompt text sent to the model")
     ap.add_argument("--list-needles", action="store_true",
-                    help="print every needle from the corpus as '<word> => <value>' and exit")
+                    help="print every needle from the corpus as '<word>: <value>' and exit")
     ap.add_argument("--json", action="store_true", help="print the verdict dict as JSON")
     args = ap.parse_args(argv)
 
@@ -136,7 +136,7 @@ def main(argv=None):
 
     if args.list_needles:
         for w, v in needles:
-            print(f"{w} => {v}")
+            print(f"{w}: {v}")
         print(f"NEEDLE-GUARD: LISTED n={len(needles)}", flush=True)
         return 0
 

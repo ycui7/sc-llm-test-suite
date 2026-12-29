@@ -17,21 +17,25 @@ false "fabricated codeword" counts.
 
 ## Corpus rules (owner directives, 2026-12-16 + 2026-12-28)
 
-* **Every needle key is TWO COMMON English words plus the ANSWER VALUE as the key:**
-  `<common_a>-<common_b>-<value>` (e.g. `harbour-stone-35086`). Single common-word keys are
-  BANNED: a common word (e.g. `beauty`) recurs in the story prose, so a "hit" cannot be
+* **Every needle key is exactly TWO COMMON English words:** `<common_a>-<common_b>`
+  (e.g. `although-pointed`). The answer value is separate JSON data, never a suffix. Single
+  common-word keys are BANNED: a common word recurs in the story prose, so a "hit" cannot be
   attributed to the archive entry (incorrect hits).
 * Needles are generated from common-word pairs; duplicate pairs are filtered out (never hidden
   behind a random suffix). The two common words are distinct; the pair is unique; the 5-digit
-  answer value is unique and equals the `-<value>` suffix.
+  answer value is unique.
 * **Commonness is measured against the filler books themselves**: a word must occur at least
   `min_word_hits` times (ordinary) and at most `max_word_hits` times (not a stopword, not buried in
   hundreds of distractors). Proper nouns are excluded (lowercase surface >= capitalized surface).
 * Interference is **declared and counted**: sibling triples share their first common word
   (`harbour-stone-<key1>`, `harbour-cedar-<key2>`, `harbour-ridge-<key3>`) — controlled near-twins.
   Siblings are exempt from `min_dist`; isolated items are not.
-* Placement is a seeded permutation, so document position is decorrelated from item index and group.
-* Answer contract: `<word> => <value>`. Values are unique random 5-digit numbers.
+* Placement is uniform across the context: the harness cuts the story text into n equal
+  character chunks and plants needle i (ordered by `pos`) at the start of chunk i, so every
+  needle gap is one chunk plus one needle line; the receipt requires max gap <= 2x the
+  expected 1/n gap.
+* Answer contract: haystack sentence `The secret codeword for <word> is the number <value>.`;
+  grader matches `<word>: <value>`. Values are unique random 5-digit numbers.
 * **Prompt uniqueness (enforced deterministically)**: every needle key occurs EXACTLY ONCE as a
   whole key token in the prompt document actually sent. Checked by
   `python3 corpus-gen/corpus_gen.py prove --corpus FILE --document FILE` (check `keys_once_in_document`) and by
@@ -39,11 +43,11 @@ false "fabricated codeword" counts.
 
 ## Invariants (enforced by `python3 -m unittest discover -s tests` and `corpus_gen.py prove`)
 
-1. Every key has exactly 3 hyphen parts and `kind == "two-word-key"`; no single common-word keys.
-2. First two parts are in the common lexicon (frequency band, not proper nouns) and differ.
-3. All full keys unique; word pairs unique; key suffix equals the 5-digit answer value; no key is a
+1. Every key has exactly 2 hyphen parts (`<common>-<common>`) and `kind == "two-word-key"`; no single common-word keys.
+2. Both parts are in the common lexicon (frequency band, not proper nouns) and differ.
+3. All full keys unique; word pairs unique; answer value is separate and unique; no key is a
    substring of another; isolated pairs at Levenshtein >= `min_dist`.
-4. `prove --corpus --document`: word shape, 3 parts, key==value, unique words/values, no
+4. `prove --corpus --document`: word shape, 2 parts, unique words/values, no
    containment, sentence non-swallow, and every key raw-occurs exactly once in the document.
 5. Same seed => identical corpus; ranks form a bijection; `pos` falls inside its rank bucket.
 6. Interference siblings share their first word, are never adjacent in the document, and the

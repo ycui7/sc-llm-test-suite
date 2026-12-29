@@ -243,6 +243,7 @@ def main():
             row["hay_chars"] = len(hay)
             row["placement"] = {k: receipt[k] for k in
                                 ("first", "last", "gap_mean", "gap_max", "gap_min")}
+            row["placement"]["uniform"] = bool(receipt.get("uniform"))
             doc_path = os.path.join(doc_dir, f"{label}.document")
             with open(doc_path, "w", encoding="utf-8") as f:
                 f.write(prompt)

@@ -142,7 +142,7 @@ class TestNamedRegistry(unittest.TestCase):
             self.assertEqual(sub_doc["needles"], subset, name)
             for x in subset:
                 self.assertEqual(prefix.count(v2.needle_line(x)), 1)
-            self.assertEqual(prefix.count("The archive entry for"), needles)
+            self.assertEqual(prefix.count("The secret codeword for"), needles)
             self.assertEqual(ex_target["needle_count"], needles)
             prompt = prefix + "\n\n" + v2.ASK_TEMPLATE.format(n=needles) + "\n"
             import needle_guard
@@ -294,7 +294,7 @@ class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
             answer = (base.parent / "arm.answer.txt").read_text()
             reasoning = (base.parent / "arm.reasoning.txt").read_text()
             raw = json.loads((base.parent / "arm.raw.json").read_text())
-            self.assertIn("=>", answer)                        # content persisted
+            self.assertIn(": ", answer)                        # content persisted
             self.assertIn("Scanning the archive", reasoning)   # reasoning persisted TOO
             self.assertIn("choices", raw)                      # full raw response persisted
             g = json.loads((base.parent / "arm.grade.json").read_text())
@@ -326,7 +326,7 @@ class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
         the returned content+reasoning text accounts for only ~10k. Must exit
         non-zero with a loud TOKEN_ACCOUNTING error, AFTER persisting raw text."""
         def blind(body, i):
-            content = "kw => 12345\n" * 2600            # ~10.4k chars => ~2.6k est tokens
+            content = "kw0: 12345\n" * 2600            # ~10.4k chars => ~2.6k est tokens
             return {  # deliberately inconsistent usage: claims far more than the text holds
                 "choices": [{"message": {"content": content, "reasoning_content": ""},
                              "finish_reason": "stop"}],
@@ -471,6 +471,47 @@ class TestPreflight(unittest.TestCase):
             self.assertIn("PRECHECK: PRECHECK_OK", rc.stdout)
         finally:
             self.ep.close()
+
+
+class TestAnswerContractAndUniformPlacement(unittest.TestCase):
+    def _needles(self, n=40):
+        return [{"word": f"word{i}-word{i}", "value": 10000 + i, "pos": i / float(n),
+                 "kind": "two-word-key"}
+                for i in range(n)]
+
+    def test_haystack_and_ask_use_secret_codeword_word_colon_number(self):
+        needles = self._needles()
+        story = [f"Filler {i}. " + "word " * 50 for i in range(20)]
+        hay, _ = v2.build_haystack(needles, story, 30000)
+        for x in needles:
+            self.assertEqual(v2.needle_line(x),
+                             f"The secret codeword for {x['word']} is the number {x['value']}.")
+            self.assertIn(v2.needle_line(x), hay)
+        self.assertNotIn("The archive entry for", hay)
+        ask = v2.ASK_TEMPLATE.format(n=len(needles))
+        self.assertIn("The secret codeword for", ask)
+        self.assertIn("<word>: <number>", ask)
+
+    def test_grader_matches_word_colon_number_not_arrow(self):
+        needles = self._needles(3)
+        good = "\n".join(f"{x['word']}: {x['value']}" for x in needles)
+        g = v2.grade(good, needles)
+        self.assertEqual(g["strict_recall"], 3)
+        self.assertEqual(g["verdict"], "PASS")
+        wrong = "\n".join(f"{x['word']} => {x['value']}" for x in needles)
+        g2 = v2.grade(wrong, needles)
+        self.assertEqual(g2["strict_recall"], 0)
+        self.assertEqual(g2["verdict"], "FAIL")
+
+    def test_needles_uniformly_distributed_across_context(self):
+        needles = self._needles(40)
+        story = [f"Filler {i}. " + "word " * 50 for i in range(20)]
+        hay, receipt = v2.build_haystack(needles, story, 30000)
+        self.assertTrue(receipt["uniform"], receipt)
+        expected = 1.0 / len(needles)
+        self.assertLessEqual(receipt["gap_max"], 1.2 * expected)
+        self.assertLess(receipt["first"], 0.05)
+        self.assertGreater(receipt["last"], 0.90)
 
 
 if __name__ == "__main__":

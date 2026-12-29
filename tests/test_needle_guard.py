@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 import needle_guard as ng      # noqa: E402
 import test_needles_v2 as v2   # noqa: E402
 
-SENT = "The archive entry for {w} carries the number {v}."
+SENT = "The secret codeword for {w} is the number {v}."
 
 
 def make_needles(n=6):
@@ -145,7 +145,8 @@ class TestNeedleGuard(unittest.TestCase):
                                   "--corpus", str(corpus), "--list-needles"],
                                  capture_output=True, text=True)
             self.assertEqual(lst.returncode, 0)
-            self.assertEqual(len([l for l in lst.stdout.splitlines() if " => " in l]), len(needles))
+            self.assertEqual(len([l for l in lst.stdout.splitlines()
+                                  if ": " in l and not l.startswith("NEEDLE-GUARD")]), len(needles))
 
     def test_vendored_two_word_corpus_passes_guard_on_built_prompt(self):
         corpora = ROOT / "corpora"

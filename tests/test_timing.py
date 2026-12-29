@@ -142,8 +142,8 @@ class TestNeedlesTiming(NeedlesFixture):
     def test_multi_arm_one_failing_arm_exits_nonzero(self):
         def variant(i):
             if i == 0:
-                return ("kw0 => 10000\n", "r", None)      # misses everything else
-            return ("kw0 => 10000\n", "r", None)
+                return ("kw0: 10000\n", "r", None)      # misses everything else
+            return ("kw0: 10000\n", "r", None)
         ep = FakeEndpoint(responder=varying_reply(variant))
         try:
             rc = self._run(ep, ["--test", "common-word-needle-retrieval", "--repeats", "2"])
@@ -164,7 +164,7 @@ class TestContentOnlyGrading(NeedlesFixture):
         """content answers the first n_content needles; reasoning additionally
         carries the next (n_reasoning - n_content) needles."""
         def responder(body, i):
-            lines = [f"{x['word']} => {x['value']}" for x in needles]
+            lines = [f"{x['word']}: {x['value']}" for x in needles]
             content = "\n".join(lines[:n_content]) + "\n"
             reasoning = "thinking... \n" + "\n".join(lines[n_content:n_reasoning])
             ct = max(1, (len(content) + len(reasoning)) // 4)
@@ -205,7 +205,7 @@ class TestContentOnlyGrading(NeedlesFixture):
         # Directly exercise the guard's logic the way the client wires it:
         import test_needles_v2 as v2
         path, needles = self._synthetic_corpus(40)
-        lines = [f"{x['word']} => {x['value']}" for x in needles]
+        lines = [f"{x['word']}: {x['value']}" for x in needles]
         content = "\n".join(lines[:34]) + "\n"
         reasoning = "\n".join(lines[34:40])
         merged = content + "\n" + reasoning

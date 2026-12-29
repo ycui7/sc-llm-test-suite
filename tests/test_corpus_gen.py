@@ -187,11 +187,11 @@ class GenerateTests(unittest.TestCase):
         allg = len(grouped) / len(nd)
         self.assertLess(abs(gg - allg), 0.4)
 
-    def test_answer_grammar_cannot_be_matched_by_prose(self):
+    def test_answer_line_is_word_colon_number(self):
         nd = cg.generate(cfg_small(), fixture_lex())
-        self.assertIn(" => ", cg.answer_line(nd[0]))
-        for raw in ["numbers: 93810", "Archive: 44438", "harbour: 12345"]:
-            self.assertNotIn(" => ", raw)
+        line = cg.answer_line(nd[0])
+        self.assertRegex(line, r"^[a-z]+-[a-z]+: \d{5}$")
+        self.assertNotIn("=>", line)
 
     def test_undersized_lexicon_errors_loudly(self):
         tiny = [cg.Lex("harbour", 50, 0)]
@@ -214,8 +214,8 @@ class ProveTests(unittest.TestCase):
             f.write(cg.to_json(cfg, 0, nd))
         doc = os.path.join(tmpdir, "doc.txt")
         sentences = [cg._sentence(x.word, str(x.value).zfill(5)) for x in nd]
-        ask = ("Instructions. Some entries state that the archive entry for "
-               "<word> carries the number.")
+        ask = ("Instructions. Some entries state that the secret codeword for "
+               "<word> is the number <number>.")
         with open(doc, "w", encoding="utf-8") as f:
             f.write("\n".join([ask] + sentences + ["\n"]))
         return corpus, doc, nd

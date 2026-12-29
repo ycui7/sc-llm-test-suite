@@ -2,8 +2,9 @@
 """The needle test: THE one needle harness in the suite (owner ruling 2026-12-28).
 
 It carries four jobs in one pass:
-  1. needle retrieval gate -- corpus-gen needles planted at decorrelated positions,
-     `<word> => <value>` answer contract, strict grading (ABSENT / WRONG-VALUE /
+  1. needle retrieval gate -- corpus-gen needles planted uniformly across the
+     context, `The secret codeword for <word> is the number <number>.` haystack
+     sentence, `<word>: <number>` grader contract, strict grading (ABSENT / WRONG-VALUE /
      FABRICATED / DUPLICATE) by needle class and document decile;
   2. long-context validation -- preflight refuses prompt+budget > served ctx
      (PRECHECK_CTX_FIT); every arm records the engine-measured prompt_tokens
@@ -22,9 +23,9 @@ is the only needle harness. Filler provenance is unchanged (load_story below).
 The corpus needs three things the legacy harness lacked:
 
   1. needles come from a corpus-gen JSON file (word, value, pos, kind, group), not from index
-     arithmetic, and are planted at the corpus's own decorrelated positions;
-  2. the answer contract is `<word> => <value>` on its own line, an anchored grammar that reasoning
-     prose cannot satisfy -- the old LINE_RE matched 'numbers: 93810' and invented fabrications;
+     arithmetic, and are planted uniformly across the context;
+  2. the answer contract is `<word>: <number>`, matching the legacy grader LINE_RE, and
+     the haystack sentence is `The secret codeword for <word> is the number <number>.`;
   3. grading separates ABSENT / WRONG-VALUE / FABRICATED / DUPLICATE and reports them BY NEEDLE CLASS
      (word, compound, invented, interference-group) and by document decile, so a spatial defect and a
      class defect are distinguishable instead of both reading as "one family lost".
@@ -461,13 +462,13 @@ def sha256_text(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-# Anchored line grammar: '<word> => <digits>'. ^...$ with re.M means prose sentences cannot match.
-ANSWER_RE = re.compile(r"(?m)^[ \t]*([A-Za-z][A-Za-z0-9-]*)[ \t]*=>[ \t]*(\d{5})[ \t]*$")
+# Legacy contract: '<word>: <digits>' matched anywhere in the content stream.
+ANSWER_RE = re.compile(r"(?<![-\w])([A-Za-z][A-Za-z0-9-]*):\s*(\d{5})")
 
 ASK_TEMPLATE = (
-    "Below is a long archive. Some entries state: The archive entry for <word> carries the number "
+    "Below is a long story archive. Some entries state: The secret codeword for <word> is the number "
     "<number>. Report EVERY such entry exactly once, each on its own line, in the form "
-    "<word> => <number>. Produce {n} lines. Do not omit entries, do not invent entries, do not "
+    "<word>: <number>. Produce {n} lines. Do not omit entries, do not invent entries, do not "
     "reorder words, and add no commentary."
 )
 
@@ -483,61 +484,74 @@ def load_corpus(path):
     return d
 
 
-def build_haystack(needles, story_paras, body_chars):
-    """Plant needles at their corpus positions inside story paragraphs.
-
-    Mirrors test_needles.build_haystack's walk so filler density and needle-region length behave the
-    same as the legacy arms; the only difference is that positions come from the corpus (already a
-    seeded permutation) instead of (i + rand)/n.
-    """
-    lines = [f"The archive entry for {x['word']} carries the number {x['value']}." for x in needles]
-    ordered = sorted(range(len(needles)), key=lambda i: needles[i]["pos"])
-    embed_at = [needles[i]["pos"] for i in ordered]
-    nl_chars = sum(len(x) for x in lines)
-    body_budget = max(1000, body_chars - nl_chars)
-
-    out = []
-    chars = 0
-    ptr = 0
-    pi = 0
-    n_paras = len(story_paras)
+def _fill_story_text(story_paras, budget):
+    """Return exactly `budget` chars of story prose (cycling paragraphs)."""
+    if not story_paras or budget <= 0:
+        return ""
+    parts, chars, pi, nparas = [], 0, 0, len(story_paras)
     guard = 0
-    while ptr < len(ordered) and chars < body_budget:
-        frac = chars / body_budget
-        while ptr < len(ordered) and frac >= embed_at[ptr]:
-            seg = lines[ordered[ptr]]
-            out.append(seg)
-            chars += len(seg) + 2
-            ptr += 1
-        if ptr >= len(ordered) or chars >= body_budget:
-            break
-        para = story_paras[pi % n_paras]         # story cycles when body_chars > one pass
-        out.append(para)
+    while chars < budget and guard < 2_000_000:
+        guard += 1
+        p = story_paras[pi % nparas]
         pi += 1
-        chars += len(para) + 2                   # filler MUST advance the budget, or needles all
-        guard += 1                               # land in the tail remainder (caught in selftest)
-        if guard > 4_000_000:
+        sep = 2 if parts else 0
+        avail = budget - chars - sep
+        if avail <= 0:
             break
-    while ptr < len(ordered):
-        out.append(lines[ordered[ptr]])
-        ptr += 1
+        if len(p) <= avail:
+            parts.append(p)
+            chars += sep + len(p)
+        else:
+            parts.append(p[:avail])
+            chars += sep + avail
+            break
+    return "\n\n".join(parts)
 
-    hay = "\n\n".join(out)
-    # distribution receipt
+
+def build_haystack(needles, story_paras, body_chars):
+    """Plant needles UNIFORMLY across the context.
+
+    The haystack is cut into n equal character chunks of the story text; needle i
+    (ordered by corpus pos) is planted at the start of chunk i. Every needle gap
+    is therefore one chunk plus one needle line, independent of story paragraph
+    length. Receipt `uniform` proves max gap <= 2x the expected 1/n gap.
+    """
+    n = len(needles)
+    lines = [needle_line(x) for x in needles]
+    if n == 0:
+        story = _fill_story_text(story_paras, max(1000, body_chars))
+        return story, {"first": 0.0, "last": 0.0, "gap_mean": 0.0, "gap_max": 0.0,
+                       "gap_min": 0.0, "hay_chars": len(story), "uniform": False}
+    ordered = sorted(range(n), key=lambda i: needles[i]["pos"])
+    nl_total = sum(len(lines[i]) for i in ordered)
+    # 2n segments joined by "\n\n": 2n-1 separators, each 2 chars.
+    story_budget = max(1000, body_chars - nl_total - 2 * (2 * n - 1))
+    story_text = _fill_story_text(story_paras, story_budget)
+    L = len(story_text)
+    parts = []
+    for k, i in enumerate(ordered):
+        parts.append(lines[i])
+        a = k * L // n
+        b = (k + 1) * L // n
+        parts.append(story_text[a:b])
+    hay = "\n\n".join(parts)
+
     nlset = set(lines)
     pos, run = [], 0
-    for seg in out:
+    for seg in parts:
         if seg in nlset:
             pos.append(run / max(1, len(hay)))
         run += len(seg) + 2
     gaps = [b - a for a, b in zip(pos, pos[1:])] if len(pos) >= 2 else [0.0]
+    expected = 1.0 / len(pos) if pos else 0.0
     receipt = {
         "first": pos[0] if pos else 0.0,
         "last": pos[-1] if pos else 0.0,
-        "gap_mean": sum(gaps) / len(gaps),
-        "gap_max": max(gaps),
-        "gap_min": min(gaps),
+        "gap_mean": sum(gaps) / len(gaps) if gaps else 0.0,
+        "gap_max": max(gaps) if gaps else 0.0,
+        "gap_min": min(gaps) if gaps else 0.0,
         "hay_chars": len(hay),
+        "uniform": bool(pos) and max(gaps) <= 2.0 * expected,
     }
     return hay, receipt
 
@@ -625,7 +639,7 @@ def grade(answer_text, needles):
 
 
 def parse_correct_words(text, needles):
-    """Set of needle words CORRECTLY answered (<word> => <value>) in one text stream."""
+    """Set of needle words CORRECTLY answered (<word>: <value>) in one text stream."""
     exp = {x["word"]: str(x["value"]) for x in needles}
     seen = {}
     for m in ANSWER_RE.finditer(text or ""):
@@ -1111,7 +1125,7 @@ PRETEST_LEVEL_ORDER = ["off", "low", "medium", "high", "xhigh", "max"]
 
 def needle_line(x):
     """The exact planted line for one needle (same template as build_haystack)."""
-    return f"The archive entry for {x['word']} carries the number {x['value']}."
+    return f"The secret codeword for {x['word']} is the number {x['value']}."
 
 
 def build_excerpt(needles, hay, est_full, tok, target_tokens=PRETEST_TOKENS_DEFAULT,

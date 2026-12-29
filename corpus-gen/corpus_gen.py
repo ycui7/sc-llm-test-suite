@@ -333,7 +333,7 @@ def generate(cfg, lex):
 
 
 def answer_line(nd):
-    return f"{nd.word} => {nd.value}"
+    return f"{nd.word}: {nd.value}"
 
 
 def stats(needles):
@@ -362,7 +362,7 @@ def to_json(cfg, lexicon_size, needles):
         f'"lexicon_size": {lexicon_size}\n'
         "  },\n"
     )
-    parts.append('  "answer_format": "<word> => <value>",\n')
+    parts.append('  "answer_format": "<word>: <value>",\n')
     parts.append('  "needles": [\n')
     for i, nd in enumerate(needles):
         grp = "null" if nd.group is None else str(nd.group)
@@ -380,8 +380,8 @@ def to_json(cfg, lexicon_size, needles):
 # prove -- structural and regex ambiguity proof for a generated corpus.
 # ---------------------------------------------------------------------------
 
-SENT_PREFIX = "The archive entry for "
-SENT_MID = " carries the number "
+SENT_PREFIX = "The secret codeword for "
+SENT_MID = " is the number "
 SENT_SUFFIX = "."
 
 
@@ -527,8 +527,8 @@ def prove(corpus, document=None):
     add("no_word_contains_another", not contained,
         f"violations={len(contained)} {_fmt_list(contained[:4])}")
 
-    delim = [w for w in words if "=>" in w]
-    add("no_delimiter_in_word", not delim, f"words containing '=>': {len(delim)}")
+    delim = [w for w in words if ":" in w]
+    add("no_delimiter_in_word", not delim, f"words containing ':': {len(delim)}")
 
     swallow = []
     for i in range(len(pairs)):
@@ -545,11 +545,11 @@ def prove(corpus, document=None):
     add("sentences_not_swallowable", not swallow,
         f"violations={len(swallow)} {_fmt_list(swallow[:4])}")
 
-    ask_example = "<word> => <number>"
+    ask_example = "<word>: <number>"
     ex = extract(f"{SENT_PREFIX}harbour-stone{SENT_MID}12345{SENT_SUFFIX}")
-    example_safe = "=> 1" not in ask_example and len(ex) == 1
+    example_safe = ": 1" not in ask_example and len(ex) == 1
     add("ask_example_disjoint", example_safe,
-        f"literal '<word> => <number>' has no 5-digit right side; probe parse={len(ex)}")
+        f"literal '<word>: <number>' has no 5-digit right side; probe parse={len(ex)}")
 
     if document:
         try:
@@ -576,10 +576,10 @@ def prove(corpus, document=None):
         add("keys_once_in_document", not not_once,
             f"total_occurrences={total_occ} expected={n} "
             f"violations={_fmt_list(not_once[:4])}")
-        ask_hits = hay.count("carries the number")
+        ask_hits = hay.count("is the number")
         quoted = 1 if "Some entries state" in hay else 0
         add("no_pattern_outside_needles", ask_hits == n + quoted,
-            f"'carries the number' occurrences={ask_hits} "
+            f"'is the number' occurrences={ask_hits} "
             f"(needles={n} + ask-quote={quoted})")
     else:
         add("document_exact_extraction", False, "skipped: pass --document")

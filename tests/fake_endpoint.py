@@ -20,7 +20,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 NEEDLE_LINE_RE = re.compile(
-    r"The archive entry for (\S+) carries the number (\d{5})\.")
+    r"The secret codeword for (\S+) is the number (\d{5})\.")
 
 
 def echo_all_needles(body, repeat_index):
@@ -29,7 +29,7 @@ def echo_all_needles(body, repeat_index):
     Drives the client's full green path (grade, bins, artifacts) without a model.
     """
     prompt = body["messages"][0]["content"]
-    lines = [f"{w} => {v}" for w, v in NEEDLE_LINE_RE.findall(prompt)]
+    lines = [f"{w}: {v}" for w, v in NEEDLE_LINE_RE.findall(prompt)]
     content = "\n".join(lines) + "\n"
     reasoning = "Scanning the archive and transcribing entries."
     completion_tokens = max(1, (len(content) + len(reasoning)) // 4)
