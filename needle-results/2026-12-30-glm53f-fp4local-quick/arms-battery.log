@@ -1,0 +1,8 @@
+REUSED 32K from quick sanity run 06:06:32
+LAUNCH glm53f-8k-high 06:06:32
+LAUNCH glm53f-8k-max 06:06:32
+ARM_DONE glm53f-8k-high rc=0 06:07:16
+ARM_DONE glm53f-8k-max rc=0 06:07:49
+LAUNCH glm53f-16k-high 06:07:49
+LAUNCH glm53f-16k-max 06:07:49
+ARM_DONE glm53f-16k-high rc=1 06:10:42

@@ -1,0 +1,50 @@
+{
+  "suite": "needle-quick",
+  "model": "glm53f-fp4local",
+  "base_url": "http://gx10-f9e3.tail689390.ts.net:8000/v1",
+  "tokenize_url": "http://gx10-f9e3.tail689390.ts.net:8000/tokenize",
+  "ctx": 500000,
+  "effort_list": "high,max",
+  "lengths_run": [
+    "32K"
+  ],
+  "runs": [
+    {
+      "label": "32K",
+      "test": "quick-needle-32k",
+      "source_corpus": "corpus-3072-common-key-384k-s384.json",
+      "source_corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+      "excerpt_needles": 256,
+      "approx_prompt_tokens": 32000,
+      "context_length_exact": false,
+      "exit_code": 1,
+      "elapsed_s": 781.1,
+      "log": "results/glm53f-fp4local-quick32-eff-20261230/quick-needle-32k.log",
+      "result_json": "results/glm53f-fp4local-quick32-eff-20261230/quick-needle-32k.json",
+      "verdict": "FAIL",
+      "passed_at": [],
+      "levels": {
+        "high": {
+          "recall": 252,
+          "n_expected": 256,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "elapsed_s": 281.147
+        },
+        "max": {
+          "recall": 252,
+          "n_expected": 256,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "elapsed_s": 498.768
+        }
+      },
+      "failed": true
+    }
+  ],
+  "failed_labels": [
+    "32K"
+  ],
+  "all_pass": false,
+  "note": "quick excerpt tests: needle count exact; context length approximate"
+}

@@ -1,0 +1,58 @@
+corpus: n=3072 params={'n': 3072, 'seed': 384, 'interference_frac': 0.1, 'group_size': 3, 'min_dist': 3, 'min_len': 5, 'max_len': 10, 'min_word_hits': 20, 'max_word_hits': 400, 'max_lexicon': 6000, 'lexicon_size': 1554} sha_source=corpus-3072-common-key-384k-s384.json sha256=0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a
+EXCERPT: source=corpus-3072-common-key-384k-s384.json needle_count=256 prefix_end_byte=153973 prefix_chars=152799 approx_prompt_tokens=32000 (exact context length not required)
+haystack: {'excerpt_of': 'corpus-3072-common-key-384k-s384.json', 'needle_count': 256, 'prefix_end_byte': 153973, 'prefix_chars': 152799, 'approx_prompt_tokens': 32000, 'context_length_exact': False}
+NEEDLE-GUARD: PASS | corpus=256 extracted=256 occurrences_total=256 duplicate_keys=0 contained=0 missing=0 extra=0 duplicate_in_prompt=0 not_once=0
+prompt_tokens=35204 (legacy arm measured 491,946) output_limit=unset ctx=500000 ctx_room=463772
+PRECHECK: PRECHECK_OK | all pre-flight gates passed
+EFFORT SWEEP: supported=['high', 'max'] (source=--effort-list) floor=medium+ run=['high', 'max'] skipped=[]
+
+----- quick-needle-32k: EFFORT high (1 arm) -----
+WARN: /metrics or tensorfold:num_requests_running unavailable -- lane idle UNKNOWN; timings will not be provable idle
+strict_recall=252/256 parsed=252 absent=4 wrong_value=0 fabricated=0 dups=0 finish=stop elapsed=281.1s prompt_tokens=35216 completion_tokens=15900 token_accounting=ok
+recall_content_only=252/256 (0.984)  [VERDICT BASIS]   recall_union=252/256 (0.984) [diagnostic ONLY]  found_in={'both': 252, 'content_only': 0, 'reasoning_only': 0, 'neither': 4} answer_omission=0
+ARM 0: pp=2142.8 tok/s tg=60.07 tok/s (ttft_s=16.434 total_s=281.147 decode_s=264.712 prompt_tokens=35216 completion_tokens=15900 reasoning_tokens=13497 cached_tokens=None method=stream lane_running=None/None timing_valid=None)
+failures_by_class={'two-word-key': 4, 'in_interference_group': 1}
+failures_by_decile={'0': 4}
+per-position decile table (miss rate with denominators):
+  decile 0 [0.0-0.1] expected=256   missed=4    miss_rate=1.6%
+  decile 1 [0.1-0.2] expected=0     missed=0    miss_rate=n/a 
+  decile 2 [0.2-0.3] expected=0     missed=0    miss_rate=n/a 
+  decile 3 [0.3-0.4] expected=0     missed=0    miss_rate=n/a 
+  decile 4 [0.4-0.5] expected=0     missed=0    miss_rate=n/a 
+  decile 5 [0.5-0.6] expected=0     missed=0    miss_rate=n/a 
+  decile 6 [0.6-0.7] expected=0     missed=0    miss_rate=n/a 
+  decile 7 [0.7-0.8] expected=0     missed=0    miss_rate=n/a 
+  decile 8 [0.8-0.9] expected=0     missed=0    miss_rate=n/a 
+  decile 9 [0.9-1.0] expected=0     missed=0    miss_rate=n/a 
+absent sample: ['arrival-jacket', 'forward-because', 'hanging-greater', 'search-missing']
+VERDICT FAIL
+EFFORT high: recall=252/256 verdict=FAIL finish=stop exit=1
+
+----- quick-needle-32k: EFFORT max (1 arm) -----
+WARN: /metrics or tensorfold:num_requests_running unavailable -- lane idle UNKNOWN; timings will not be provable idle
+strict_recall=252/256 parsed=252 absent=4 wrong_value=0 fabricated=0 dups=0 finish=stop elapsed=498.8s prompt_tokens=35216 completion_tokens=28792 token_accounting=ok
+recall_content_only=252/256 (0.984)  [VERDICT BASIS]   recall_union=252/256 (0.984) [diagnostic ONLY]  found_in={'both': 252, 'content_only': 0, 'reasoning_only': 0, 'neither': 4} answer_omission=0
+ARM 1: pp=2176.6 tok/s tg=59.66 tok/s (ttft_s=16.179 total_s=498.768 decode_s=482.588 prompt_tokens=35216 completion_tokens=28792 reasoning_tokens=26389 cached_tokens=None method=stream lane_running=None/None timing_valid=None)
+failures_by_class={'two-word-key': 4, 'in_interference_group': 1}
+failures_by_decile={'0': 4}
+per-position decile table (miss rate with denominators):
+  decile 0 [0.0-0.1] expected=256   missed=4    miss_rate=1.6%
+  decile 1 [0.1-0.2] expected=0     missed=0    miss_rate=n/a 
+  decile 2 [0.2-0.3] expected=0     missed=0    miss_rate=n/a 
+  decile 3 [0.3-0.4] expected=0     missed=0    miss_rate=n/a 
+  decile 4 [0.4-0.5] expected=0     missed=0    miss_rate=n/a 
+  decile 5 [0.5-0.6] expected=0     missed=0    miss_rate=n/a 
+  decile 6 [0.6-0.7] expected=0     missed=0    miss_rate=n/a 
+  decile 7 [0.7-0.8] expected=0     missed=0    miss_rate=n/a 
+  decile 8 [0.8-0.9] expected=0     missed=0    miss_rate=n/a 
+  decile 9 [0.9-1.0] expected=0     missed=0    miss_rate=n/a 
+absent sample: ['arrival-jacket', 'forward-because', 'hanging-greater', 'search-missing']
+VERDICT FAIL
+EFFORT max: recall=252/256 verdict=FAIL finish=stop exit=1
+
+BEST RESULT TABLE:
+| Context | Best effort | Recall | Missed | Miss rate | Elapsed | Result |
+|---|---|---:|---:|---:|---:|---|
+| 32K | high | 252/256 | 4 | 1.56% | 281.1 s | FAIL |
+EFFORT-SWEEP VERDICT FAIL (passed_at=[])
+saved: results/glm53f-fp4local-quick32-eff-20261230/quick-needle-32k.json

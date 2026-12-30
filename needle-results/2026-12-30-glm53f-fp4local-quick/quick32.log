@@ -1,0 +1,10 @@
+=== QUICK NEEDLE RUNG 1/1: 32K (needles=256 exact; context ~approx_tokens) ===
+QUICK 32K: exit=1 verdict=FAIL passed_at=[] elapsed=781.1s log=results/glm53f-fp4local-quick32-eff-20261230/quick-needle-32k.log
+
+QUICK NEEDLE SUMMARY:
+| Context | Best effort | Recall | Missed | Miss rate | Elapsed | Result |
+|---|---|---:|---:|---:|---:|---|
+| 32K | high | 252/256 | 4 | 1.56% | 281.1 s | FAIL |
+missrate plot: results/glm53f-fp4local-quick32-eff-20261230/missrate.png
+QUICK RESULT: FAIL (0/1 quick rungs PASS; failed: ['32K'])
+quick json: results/glm53f-fp4local-quick32-eff-20261230/quick.json
