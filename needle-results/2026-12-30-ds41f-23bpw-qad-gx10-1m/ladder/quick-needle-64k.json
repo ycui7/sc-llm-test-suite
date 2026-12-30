@@ -1,0 +1,705 @@
+{
+  "suite": "needles-v2",
+  "mode": "effort-sweep",
+  "test": "quick-needle-64k",
+  "ok": true,
+  "verdict": "PASS",
+  "model": "ds41f-23bpw-qad",
+  "base_url": "http://gx10-f9e3.tail689390.ts.net:8000/v1",
+  "temperature": 1.0,
+  "seed": 1234,
+  "thinking": "on",
+  "supported_efforts": [
+    "low",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort_source": "error-message",
+  "effort_floor": "medium",
+  "included_efforts": [
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "skipped_efforts": [
+    "low"
+  ],
+  "levels": {
+    "high": {
+      "recall": 512,
+      "n_expected": 512,
+      "verdict": "PASS",
+      "finish_reason": "stop",
+      "fatal": null,
+      "exit": 0,
+      "elapsed_s": 135.423
+    },
+    "xhigh": {
+      "recall": 512,
+      "n_expected": 512,
+      "verdict": "PASS",
+      "finish_reason": "stop",
+      "fatal": null,
+      "exit": 0,
+      "elapsed_s": 123.128
+    },
+    "max": {
+      "recall": 512,
+      "n_expected": 512,
+      "verdict": "PASS",
+      "finish_reason": "stop",
+      "fatal": null,
+      "exit": 0,
+      "elapsed_s": 280.408
+    }
+  },
+  "passed_at": [
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "n_arms": 3,
+  "arms": [
+    {
+      "arm": 0,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 10.37,
+        "total_s": 135.423,
+        "decode_s": 125.053,
+        "prompt_tokens": 69240,
+        "completion_tokens": 9147,
+        "reasoning_tokens": 4621,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": 1,
+        "pp_tps": 6676.7,
+        "tg_tps": 73.15,
+        "pp_tps_uncached": 6676.6,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "effort": "high",
+      "grade": {
+        "n_expected": 512,
+        "n_parsed": 512,
+        "strict_recall": 512,
+        "missed": 0,
+        "miss_rate": 0.0,
+        "miss_tolerance_frac": 0.0025,
+        "absent": [],
+        "wrong_value": [],
+        "fabricated": [],
+        "duplicates": 0,
+        "failures_by_class": {},
+        "failures_by_decile": {},
+        "verdict": "PASS",
+        "elapsed_s": 135.4,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 69240,
+          "completion_tokens": 9147,
+          "total_tokens": 78387,
+          "prompt_tokens_details": {
+            "cached_tokens": 1
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 4621
+          }
+        },
+        "temperature": 1.0,
+        "thinking": "on",
+        "idle_gate": "unknown",
+        "test": "quick-needle-64k",
+        "corpus": "corpus-3072-common-key-384k-s384.json",
+        "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+        "answer_sha256": "45b6827fe6bae9ed52f9cdf0fd94c1dfa4fea4e8bd40313f8aa0459f20d8990f",
+        "reasoning_sha256": "64529157e87f7c4b559097a8202aeeaa6edebcfc765d22377ce8df0bf3e962a6",
+        "artifacts": {
+          "content": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.high.answer.txt",
+          "reasoning": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.high.reasoning.txt",
+          "raw": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.high.raw.json",
+          "grade": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.high.grade.json"
+        },
+        "token_accounting": {
+          "ok": true,
+          "status": "ok",
+          "parsed_tokens": 9145,
+          "completion_tokens": 9147,
+          "divergence": 0.0002,
+          "tolerance": 0.2,
+          "method": "tokenize"
+        },
+        "haystack": {
+          "excerpt_of": "corpus-3072-common-key-384k-s384.json",
+          "needle_count": 512,
+          "prefix_end_byte": 308440,
+          "prefix_chars": 306232,
+          "approx_prompt_tokens": 64000,
+          "context_length_exact": false
+        },
+        "out_tokens_approx": 2845,
+        "timing": {
+          "method": "stream",
+          "ttft_s": 10.37,
+          "total_s": 135.423,
+          "decode_s": 125.053,
+          "prompt_tokens": 69240,
+          "completion_tokens": 9147,
+          "reasoning_tokens": 4621,
+          "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+          "cached_tokens": 1,
+          "pp_tps": 6676.7,
+          "tg_tps": 73.15,
+          "pp_tps_uncached": 6676.6,
+          "lane_running_before": null,
+          "lane_running_after": null,
+          "timing_valid": null
+        },
+        "grading_stream": "content-only",
+        "found_in": {
+          "both": 0,
+          "content_only": 512,
+          "reasoning_only": 0,
+          "neither": 0
+        },
+        "recall_content_only": 512,
+        "recall_union": 512,
+        "answer_omission_count": 0,
+        "answer_omission": [],
+        "position_deciles": [
+          {
+            "decile": 0,
+            "range": "0.0-0.1",
+            "expected": 307,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 1,
+            "range": "0.1-0.2",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 2,
+            "range": "0.2-0.3",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 3,
+            "range": "0.3-0.4",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 4,
+            "range": "0.4-0.5",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 5,
+            "range": "0.5-0.6",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 6,
+            "range": "0.6-0.7",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 7,
+            "range": "0.7-0.8",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 8,
+            "range": "0.8-0.9",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 9,
+            "range": "0.9-1.0",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          }
+        ]
+      }
+    },
+    {
+      "arm": 1,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 0.116,
+        "total_s": 123.128,
+        "decode_s": 123.013,
+        "prompt_tokens": 69240,
+        "completion_tokens": 9032,
+        "reasoning_tokens": 4506,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": 69238,
+        "pp_tps": 598955.9,
+        "tg_tps": 73.42,
+        "pp_tps_uncached": 17.3,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "effort": "xhigh",
+      "grade": {
+        "n_expected": 512,
+        "n_parsed": 512,
+        "strict_recall": 512,
+        "missed": 0,
+        "miss_rate": 0.0,
+        "miss_tolerance_frac": 0.0025,
+        "absent": [],
+        "wrong_value": [],
+        "fabricated": [],
+        "duplicates": 0,
+        "failures_by_class": {},
+        "failures_by_decile": {},
+        "verdict": "PASS",
+        "elapsed_s": 123.1,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 69240,
+          "completion_tokens": 9032,
+          "total_tokens": 78272,
+          "prompt_tokens_details": {
+            "cached_tokens": 69238
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 4506
+          }
+        },
+        "temperature": 1.0,
+        "thinking": "on",
+        "idle_gate": "unknown",
+        "test": "quick-needle-64k",
+        "corpus": "corpus-3072-common-key-384k-s384.json",
+        "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+        "answer_sha256": "45b6827fe6bae9ed52f9cdf0fd94c1dfa4fea4e8bd40313f8aa0459f20d8990f",
+        "reasoning_sha256": "1291a731ebe1b92a36df2c75132636a235c7c97eb6545c803d936b70625aef58",
+        "artifacts": {
+          "content": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.xhigh.answer.txt",
+          "reasoning": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.xhigh.reasoning.txt",
+          "raw": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.xhigh.raw.json",
+          "grade": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.xhigh.grade.json"
+        },
+        "token_accounting": {
+          "ok": true,
+          "status": "ok",
+          "parsed_tokens": 9030,
+          "completion_tokens": 9032,
+          "divergence": 0.0002,
+          "tolerance": 0.2,
+          "method": "tokenize"
+        },
+        "haystack": {
+          "excerpt_of": "corpus-3072-common-key-384k-s384.json",
+          "needle_count": 512,
+          "prefix_end_byte": 308440,
+          "prefix_chars": 306232,
+          "approx_prompt_tokens": 64000,
+          "context_length_exact": false
+        },
+        "out_tokens_approx": 2845,
+        "timing": {
+          "method": "stream",
+          "ttft_s": 0.116,
+          "total_s": 123.128,
+          "decode_s": 123.013,
+          "prompt_tokens": 69240,
+          "completion_tokens": 9032,
+          "reasoning_tokens": 4506,
+          "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+          "cached_tokens": 69238,
+          "pp_tps": 598955.9,
+          "tg_tps": 73.42,
+          "pp_tps_uncached": 17.3,
+          "lane_running_before": null,
+          "lane_running_after": null,
+          "timing_valid": null
+        },
+        "grading_stream": "content-only",
+        "found_in": {
+          "both": 0,
+          "content_only": 512,
+          "reasoning_only": 0,
+          "neither": 0
+        },
+        "recall_content_only": 512,
+        "recall_union": 512,
+        "answer_omission_count": 0,
+        "answer_omission": [],
+        "position_deciles": [
+          {
+            "decile": 0,
+            "range": "0.0-0.1",
+            "expected": 307,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 1,
+            "range": "0.1-0.2",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 2,
+            "range": "0.2-0.3",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 3,
+            "range": "0.3-0.4",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 4,
+            "range": "0.4-0.5",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 5,
+            "range": "0.5-0.6",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 6,
+            "range": "0.6-0.7",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 7,
+            "range": "0.7-0.8",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 8,
+            "range": "0.8-0.9",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 9,
+            "range": "0.9-1.0",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          }
+        ]
+      }
+    },
+    {
+      "arm": 2,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 10.691,
+        "total_s": 280.408,
+        "decode_s": 269.717,
+        "prompt_tokens": 69240,
+        "completion_tokens": 21512,
+        "reasoning_tokens": 16986,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": 1,
+        "pp_tps": 6476.5,
+        "tg_tps": 79.76,
+        "pp_tps_uncached": 6476.4,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "effort": "max",
+      "grade": {
+        "n_expected": 512,
+        "n_parsed": 512,
+        "strict_recall": 512,
+        "missed": 0,
+        "miss_rate": 0.0,
+        "miss_tolerance_frac": 0.0025,
+        "absent": [],
+        "wrong_value": [],
+        "fabricated": [],
+        "duplicates": 0,
+        "failures_by_class": {},
+        "failures_by_decile": {},
+        "verdict": "PASS",
+        "elapsed_s": 280.4,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 69240,
+          "completion_tokens": 21512,
+          "total_tokens": 90752,
+          "prompt_tokens_details": {
+            "cached_tokens": 1
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 16986
+          }
+        },
+        "temperature": 1.0,
+        "thinking": "on",
+        "idle_gate": "unknown",
+        "test": "quick-needle-64k",
+        "corpus": "corpus-3072-common-key-384k-s384.json",
+        "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+        "answer_sha256": "45b6827fe6bae9ed52f9cdf0fd94c1dfa4fea4e8bd40313f8aa0459f20d8990f",
+        "reasoning_sha256": "58fdc52f30b0a43d71594dd3e623f035b3f915b3d4b61c3f78728f7845c7a59d",
+        "artifacts": {
+          "content": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.max.answer.txt",
+          "reasoning": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.max.reasoning.txt",
+          "raw": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.max.raw.json",
+          "grade": "results/hf-ds41f-gb10-1m-20261230-115501/ladder/quick-needle-64k.max.grade.json"
+        },
+        "token_accounting": {
+          "ok": true,
+          "status": "ok",
+          "parsed_tokens": 21510,
+          "completion_tokens": 21512,
+          "divergence": 0.0001,
+          "tolerance": 0.2,
+          "method": "tokenize"
+        },
+        "haystack": {
+          "excerpt_of": "corpus-3072-common-key-384k-s384.json",
+          "needle_count": 512,
+          "prefix_end_byte": 308440,
+          "prefix_chars": 306232,
+          "approx_prompt_tokens": 64000,
+          "context_length_exact": false
+        },
+        "out_tokens_approx": 2845,
+        "timing": {
+          "method": "stream",
+          "ttft_s": 10.691,
+          "total_s": 280.408,
+          "decode_s": 269.717,
+          "prompt_tokens": 69240,
+          "completion_tokens": 21512,
+          "reasoning_tokens": 16986,
+          "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+          "cached_tokens": 1,
+          "pp_tps": 6476.5,
+          "tg_tps": 79.76,
+          "pp_tps_uncached": 6476.4,
+          "lane_running_before": null,
+          "lane_running_after": null,
+          "timing_valid": null
+        },
+        "grading_stream": "content-only",
+        "found_in": {
+          "both": 512,
+          "content_only": 0,
+          "reasoning_only": 0,
+          "neither": 0
+        },
+        "recall_content_only": 512,
+        "recall_union": 512,
+        "answer_omission_count": 0,
+        "answer_omission": [],
+        "position_deciles": [
+          {
+            "decile": 0,
+            "range": "0.0-0.1",
+            "expected": 307,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 1,
+            "range": "0.1-0.2",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 2,
+            "range": "0.2-0.3",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 3,
+            "range": "0.3-0.4",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 4,
+            "range": "0.4-0.5",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 5,
+            "range": "0.5-0.6",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 6,
+            "range": "0.6-0.7",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 7,
+            "range": "0.7-0.8",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 8,
+            "range": "0.8-0.9",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          },
+          {
+            "decile": 9,
+            "range": "0.9-1.0",
+            "expected": 0,
+            "missed": 0,
+            "miss_rate": null
+          }
+        ]
+      }
+    }
+  ],
+  "jobs": {
+    "needle_gate": {
+      "arms_total": 3,
+      "arms_passed": 3,
+      "recalls": [
+        512,
+        512,
+        512
+      ],
+      "verdicts": [
+        "PASS",
+        "PASS",
+        "PASS"
+      ]
+    },
+    "long_context": {
+      "ctx": 1048576,
+      "prompt_tokens": [
+        69240,
+        69240,
+        69240
+      ],
+      "max_prompt_tokens": 69240,
+      "pct_of_ctx": 6.6,
+      "accepted": true,
+      "finish_reasons": [
+        "stop",
+        "stop",
+        "stop"
+      ]
+    },
+    "speed": {
+      "pp_tps": {
+        "n": 3,
+        "mean": 204036.37,
+        "sd": 279250.29,
+        "min": 6476.5,
+        "max": 598955.9
+      },
+      "tg_tps": {
+        "n": 3,
+        "mean": 75.44,
+        "sd": 3.05,
+        "min": 73.15,
+        "max": 79.76
+      }
+    },
+    "kv_cache": {
+      "warm_arms": 1,
+      "cold_arms": 2,
+      "arms": [
+        {
+          "arm": 0,
+          "prompt_tokens": 69240,
+          "cached_tokens": 1,
+          "cached_fraction": 1.4442518775274408e-05,
+          "warm": false,
+          "finish_reason": "stop",
+          "recall": 512,
+          "verdict": "PASS"
+        },
+        {
+          "arm": 1,
+          "prompt_tokens": 69240,
+          "cached_tokens": 69238,
+          "cached_fraction": 0.9999711149624495,
+          "warm": true,
+          "finish_reason": "stop",
+          "recall": 512,
+          "verdict": "PASS"
+        },
+        {
+          "arm": 2,
+          "prompt_tokens": 69240,
+          "cached_tokens": 1,
+          "cached_fraction": 1.4442518775274408e-05,
+          "warm": false,
+          "finish_reason": "stop",
+          "recall": 512,
+          "verdict": "PASS"
+        }
+      ]
+    }
+  },
+  "grading_stream": "content-only",
+  "precheck": {
+    "test": "quick-needle-64k",
+    "prompt_tokens": 69210,
+    "ctx": 1048576,
+    "out_margin": 1024,
+    "pin": null,
+    "ok": true,
+    "verdict": "PRECHECK_OK",
+    "reason": "all pre-flight gates passed"
+  },
+  "corpus": "corpus-3072-common-key-384k-s384.json",
+  "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a"
+}
