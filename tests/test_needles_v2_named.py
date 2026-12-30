@@ -548,20 +548,25 @@ class TestAnswerContractAndUniformPlacement(unittest.TestCase):
         self.assertEqual(g2["strict_recall"], 0)
         self.assertEqual(g2["verdict"], "FAIL")
 
-    def test_pass_allows_at_most_0_1_percent_missing(self):
+    def test_pass_allows_at_most_0_25_percent_missing(self):
         needles = self._needles(1000)
         lines = [f"{x['word']}: {x['value']}" for x in needles]
-        # 1/1000 = 0.1% missed -> PASS
-        g1 = v2.grade("\n".join(lines[1:]), needles)
-        self.assertEqual(g1["strict_recall"], 999)
-        self.assertEqual(g1["missed"], 1)
+        # 2/1000 = 0.2% missed -> PASS (floor(0.25% of 1000) = 2)
+        g1 = v2.grade("\n".join(lines[2:]), needles)
+        self.assertEqual(g1["strict_recall"], 998)
+        self.assertEqual(g1["missed"], 2)
         self.assertEqual(g1["verdict"], "PASS")
-        self.assertEqual(g1["miss_tolerance_frac"], 0.001)
-        # 2/1000 = 0.2% missed -> FAIL
-        g2 = v2.grade("\n".join(lines[2:]), needles)
-        self.assertEqual(g2["strict_recall"], 998)
+        self.assertEqual(g1["miss_tolerance_frac"], 0.0025)
+        # 3/1000 = 0.3% missed -> FAIL
+        g2 = v2.grade("\n".join(lines[3:]), needles)
+        self.assertEqual(g2["strict_recall"], 997)
         self.assertEqual(g2["verdict"], "FAIL")
-        # A wrong value counts as a miss; one wrong value is within 0.1% at n=1000.
+        # Exact boundary at n=400: 1/400 = 0.25% PASS; 2/400 = 0.5% FAIL.
+        needles400 = self._needles(400)
+        lines400 = [f"{x['word']}: {x['value']}" for x in needles400]
+        self.assertEqual(v2.grade("\n".join(lines400[1:]), needles400)["verdict"], "PASS")
+        self.assertEqual(v2.grade("\n".join(lines400[2:]), needles400)["verdict"], "FAIL")
+        # A wrong value counts as a miss; 1 wrong value is within 0.25% at n=1000.
         bad = lines[:-1] + [f"{needles[-1]['word']}: 99999"]
         self.assertEqual(v2.grade("\n".join(bad), needles)["verdict"], "PASS")
         # Fabricated and duplicate lines still fail even with zero misses.

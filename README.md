@@ -68,16 +68,17 @@ DIAGNOSTIC (`found_in`, `answer_omission`, `recall_union`) that never feeds
 the basis; a runtime cross-check aborts with `GRADER_STREAM_MISMATCH`
 (exit 9) if the two content parses ever disagree.
 
-PASS CRITERION (owner directive 2026-12-30): at most 0.1% of needles may be
-missing/wrong (`missed * 1000 <= n_expected`), with zero fabricated and zero
-duplicates. For the vendored corpora: 64/128/256/512 needles allow 0 missed;
-1024/1536 allow 1; 2048 allows 2; 3072 allows 3. `wrong_value` counts as a
-miss; fabricated and duplicate output still fail.
+PASS CRITERION (owner directives 2026-12-30; 0.25% update): at most 0.25% of
+needles may be missing/wrong (`missed * 400 <= n_expected`), with zero
+fabricated and zero duplicates. For the vendored corpora: 64/128/256 needles
+allow 0 missed; 512 allows 1; 1024 allows 2; 1536 allows 3; 2048 allows 5;
+3072 allows 7. `wrong_value` counts as a miss; fabricated and duplicate output
+still fail.
 
 | Test name | Script / flags | What it checks | Pass bar |
 |-----------|----------------|----------------|----------|
-| `common-word-needle-retrieval` | `test_needles_v2.py --test common-word-needle-retrieval` | 2048 two-common-word needles (`corpus-2048-common-key-s314159.json`, sha256 `80281064…9f21`; answer value separate, duplicate pairs filtered) in the story haystack; reports recall / absent / fabricated / duplicates + per-position decile table; token-accounting gate: parsed text vs `usage.completion_tokens` must agree within 20% or the run **fails loudly** (a grader that read only `content` once reported 10,555 tokens on a 98,223-token request). Raw `content` AND `reasoning_content` AND the full raw response are persisted with every grade (N1-N5 lesson) | at most 0.1% of needles missing/wrong (`missed * 1000 <= n_expected`), zero fabricated, zero duplicates |
-| `codeword-needle-retrieval` | `test_needles_v2.py --test codeword-needle-retrieval` | same harness on `corpus-maxcodeword-tokens-s5150.json` (sha256 `a3b426ff…d34a`): 2048 codewords stratified uniform over engine token count 5..64; additionally reports a **miss-rate-by-token-length-bin table** (bins of 8 with denominators) and the decile table | same 0.1% missing/wrong bar, zero fabricated/duplicates |
+| `common-word-needle-retrieval` | `test_needles_v2.py --test common-word-needle-retrieval` | 2048 two-common-word needles (`corpus-2048-common-key-s314159.json`, sha256 `80281064…9f21`; answer value separate, duplicate pairs filtered) in the story haystack; reports recall / absent / fabricated / duplicates + per-position decile table; token-accounting gate: parsed text vs `usage.completion_tokens` must agree within 20% or the run **fails loudly** (a grader that read only `content` once reported 10,555 tokens on a 98,223-token request). Raw `content` AND `reasoning_content` AND the full raw response are persisted with every grade (N1-N5 lesson) | at most 0.25% of needles missing/wrong (`missed * 400 <= n_expected`), zero fabricated, zero duplicates |
+| `codeword-needle-retrieval` | `test_needles_v2.py --test codeword-needle-retrieval` | same harness on `corpus-maxcodeword-tokens-s5150.json` (sha256 `a3b426ff…d34a`): 2048 codewords stratified uniform over engine token count 5..64; additionally reports a **miss-rate-by-token-length-bin table** (bins of 8 with denominators) and the decile table | same 0.25% missing/wrong bar, zero fabricated/duplicates |
 | temperature-0 consistency | `test_consistency.py` | ~32768-token prompt calibrated via `/v1/tokenize` (**hard gate: final `prompt_tokens` within 32768 ±3%**), sent 3x at `temperature=0` with thinking on and `max_tokens>=4096` (floor enforced); PASS only if all three responses match **byte-exactly** — sha256 of `content` and of `reasoning_content` compared separately, token counts recorded per repeat but carry zero decision weight; reports count of repeats identical to the first | PASS iff 3/3 byte-identical |
 
 ⚠️ Read `NOTES.md` before quoting the consistency verdict as

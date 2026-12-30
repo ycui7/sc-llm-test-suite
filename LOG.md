@@ -496,3 +496,14 @@ Owner directives:
   - Allowed misses by corpus: 64-512 -> 0; 1024-1536 -> 1; 2048 -> 2; 3072 -> 3.
 * Tests: `tests/test_needle_runners.py` (5 total), `test_needles_v2_named.py`
   boundary test (1/1000 pass, 2/1000 fail, fabricated/duplicate fail).
+
+## 2026-12-30 — pass tolerance update to 0.25% missing
+
+Owner directive supersedes the 0.1% value: allow **<=0.25%** missing/wrong
+needles (`missed * 400 <= n_expected`), zero fabricated, zero duplicates.
+
+* `test_needles_v2.py`: `MISS_TOLERANCE_FRAC = 0.0025`; boundary test uses
+  n=1000 (2 missed PASS, 3 missed FAIL) and exact n=400 (1 missed PASS,
+  2 missed FAIL). Grade JSON `miss_tolerance_frac` now 0.0025.
+* Allowed misses: 64/128/256 -> 0; 512 -> 1; 1024 -> 2; 1536 -> 3; 2048 -> 5;
+  3072 -> 7. README table and criterion paragraph updated.
