@@ -70,7 +70,7 @@ def render(d, outpng):
         summ, path = load(d, name)
         if not summ:
             continue
-        arms = summ.get("arms") or []
+        arms = summ.get("arms") or ([summ["arm"]] if summ.get("arm") else [])
         if not arms:
             continue
         n = max((sum(r["expected"] for r in ((a.get("grade") or {}).get("position_deciles") or [])) or 0)
@@ -83,7 +83,10 @@ def render(d, outpng):
         panel_recall(axs[0][0], arms, n, "recall per timed arm")
         panel_bins(axs[0][1], arms[0].get("grade") or {}, "miss rate by token length (arm 0)")
         panel_deciles(axs[1][0], arms[0].get("grade") or {}, "miss rate by position decile (arm 0)")
-        panel_speed(axs[1][1], arms, f"speed: pp/tg per arm (mean pp={num(summ['pp_tps_stats']['mean'],'{:.0f}')}, tg={num(summ['tg_tps_stats']['mean'],'{:.1f}')})")
+        sp = summ.get("jobs", {}).get("speed") or {}
+        ppm = (summ.get("pp_tps_stats") or sp.get("pp_tps") or {}).get("mean")
+        tgm = (summ.get("tg_tps_stats") or sp.get("tg_tps") or {}).get("mean")
+        panel_speed(axs[1][1], arms, f"speed: pp/tg per arm (mean pp={num(ppm,'{:.0f}')}, tg={num(tgm,'{:.1f}')})")
         fig.tight_layout(rect=(0, 0, 1, 0.96))
         p = outpng + f"-{name}.png"
         fig.savefig(p, dpi=130)
