@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Run quick 32K/64K needle tests (excerpts of the longest 384K corpus).
+"""Run quick 8K/16K/32K/64K needle tests (excerpts of the longest 384K corpus).
 
 These are standalone sanity checks outside the prompt-length ladder: the
-planted needle count is exact (32K -> 256, 64K -> 512) at the same density
-(1024 needles per 128K prompt tokens); context length is approximate and is
-not calibrated. Each rung is a registered named test in test_needles_v2.py.
+planted needle count is exact (8K -> 64, 16K -> 128, 32K -> 256, 64K -> 512)
+at the same density (1024 needles per 128K prompt tokens); context length is
+approximate and is not calibrated. Each rung is a registered named test in
+test_needles_v2.py.
 
 Exit 0 if all selected quick tests PASS (any effort >= medium); 1 if any FAIL;
 2 if no rung produced a usable result.
@@ -37,7 +38,7 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--api-key", default=os.environ.get("QC_API_KEY"))
     ap.add_argument("--ctx", type=int, default=1_048_576)
-    ap.add_argument("--lengths", default="32k,64k")
+    ap.add_argument("--lengths", default="8k,16k,32k,64k")
     ap.add_argument("--effort-list", default=None,
                     help="comma list for --effort-sweep; omit = engine discovery")
     ap.add_argument("--per-line-allow", type=int, default=128)

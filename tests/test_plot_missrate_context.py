@@ -14,6 +14,18 @@ import plot_missrate_context as pm  # noqa: E402
 
 
 class TestPlotMissrateContext(unittest.TestCase):
+    def test_axis_contexts_fixed_8k_to_384k(self):
+        self.assertEqual(pm.AXIS_CONTEXTS, [8, 16, 32, 64, 128, 192, 256, 384])
+
+    def test_collect_series_parses_short_contexts(self):
+        with tempfile.TemporaryDirectory() as d:
+            for ctx, n in (("8k", 64), ("16k", 128)):
+                p = os.path.join(d, f"m-{ctx}-high.json")
+                with open(p, "w") as f:
+                    json.dump({"arm": {"grade": {"strict_recall": n, "n_expected": n}}}, f)
+            series = pm.collect_series(os.path.join(d, "m-*.json"))
+            self.assertEqual(series["high"], [(8, 0.0, False), (16, 0.0, False)])
+
     def test_collect_series_parses_arm_json_and_empty_content(self):
         with tempfile.TemporaryDirectory() as d:
             p1 = os.path.join(d, "model-32k-high.json")
@@ -29,8 +41,28 @@ class TestPlotMissrateContext(unittest.TestCase):
                 json.dump({"ignored": True}, f)
             series = pm.collect_series(os.path.join(d, "model-*.json"))
             self.assertEqual(sorted(series), ["high", "medium"])
-            self.assertEqual(series["high"], [(32, 2 / 256 * 100.0)])
-            self.assertEqual(series["medium"], [(128, 100.0)])
+            self.assertEqual(series["high"], [(32, 2 / 256 * 100.0, False)])
+            self.assertEqual(series["medium"], [(128, 100.0, False)])
+
+    def test_collect_series_accepts_extra_tag_before_effort(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "model-32k-b512-high.json")
+            with open(p, "w") as f:
+                json.dump({"arm": {"fatal": "truncated"}}, f)
+            series = pm.collect_series(os.path.join(d, "model-*.json"))
+            self.assertEqual(sorted(series), ["high"])
+            self.assertEqual(series["high"], [(32, 100.0, False)])
+
+    def test_collect_series_uses_truncated_grade_partial(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "model-32k-high.json")
+            with open(p, "w") as f:
+                json.dump({"arm": {"grade": {"strict_recall": 115,
+                                             "n_expected": 256,
+                                             "truncated": True}}}, f)
+            series = pm.collect_series(os.path.join(d, "model-*.json"))
+            self.assertEqual(series["high"],
+                             [(32, (256 - 115) / 256 * 100.0, True)])
 
     def test_miss_rate_curve_points_sorted_by_context(self):
         with tempfile.TemporaryDirectory() as d:

@@ -107,7 +107,8 @@ or any corpus needle missing/extra in the deterministic extraction.
 * Std-only Python (no third-party packages): must run on cluster nodes and inside the JIT with no network.
 * Determinism requires sorted iteration wherever a dict is walked; never emit dict order.
 * `sha256sum` the corpus file into the qualification record so arms are comparable.
-* Quick excerpt subset corpora are vendored in `corpora/` (`corpus-256-common-key-32k-s384.json`,
+* Quick excerpt subset corpora are vendored in `corpora/` (`corpus-64-common-key-8k-s384.json`,
+  `corpus-128-common-key-16k-s384.json`, `corpus-256-common-key-32k-s384.json`,
   `corpus-512-common-key-64k-s384.json`) and referenced by the quick named tests; their sha256
   is pinned in `test_needles_v2.py` like the ladder corpora.
 * Tuning knobs are explicit: `--min-word-hits`, `--max-word-hits`, `--max-lexicon`, `--interference-frac`,

@@ -34,7 +34,7 @@ INDEX_PATH = os.path.join(REF_DIR, "common-word-needle-384k.excerpt-index.json")
 # exact for excerpts). 1,841,044 chars was the validated 384K-corpus body_chars
 # on the Qwen3.8-27B tokenizer (383,166 prompt tokens).
 BODY_CHARS_DEFAULT = 1_841_044
-QUICK_TARGETS = {"32k": 256, "64k": 512}
+QUICK_TARGETS = {"8k": 64, "16k": 128, "32k": 256, "64k": 512}
 
 
 def main():

@@ -11,6 +11,20 @@
   "offset_units": "bytes",
   "total_needles": 3072,
   "excerpt_targets": {
+    "8k": {
+      "needle_count": 64,
+      "prefix_end_byte": 38012,
+      "prefix_chars": 37802,
+      "prefix_has_needles": 64,
+      "approx_prompt_tokens": 8000
+    },
+    "16k": {
+      "needle_count": 128,
+      "prefix_end_byte": 76682,
+      "prefix_chars": 76145,
+      "prefix_has_needles": 128,
+      "approx_prompt_tokens": 16000
+    },
     "32k": {
       "needle_count": 256,
       "prefix_end_byte": 153973,

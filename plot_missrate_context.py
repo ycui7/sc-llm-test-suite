@@ -20,8 +20,11 @@ import os
 import re
 from decimal import Decimal, ROUND_HALF_UP
 
-N_EXPECT = {32: 256, 64: 512, 128: 1024, 192: 1536, 256: 2048, 384: 3072}
-CTX_RE = re.compile(r"-(32k|64k|128k|192k|256k|384k)(?:-([a-z0-9_]+))?\.json$")
+N_EXPECT = {8: 64, 16: 128, 32: 256, 64: 512, 128: 1024, 192: 1536, 256: 2048, 384: 3072}
+AXIS_CONTEXTS = [8, 16, 32, 64, 128, 192, 256, 384]
+CTX_RE = re.compile(
+    r"-(8k|16k|32k|64k|128k|192k|256k|384k)(?:-([a-z0-9_]+)){0,4}\.json$"
+)
 EFFORT_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 COLORS = {
     "off": (120, 120, 120),
@@ -41,8 +44,59 @@ def _miss_pct(recall, expected):
     return (expected - recall) / expected * 100.0
 
 
+def _corpus_path(corpus_name):
+    candidates = [corpus_name,
+                  os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "corpora", os.path.basename(corpus_name))]
+    for p in candidates:
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def _partial_truncated(path, d, ctx, expected):
+    """Unique-correct recall from answer.txt for a truncated arm, or None."""
+    arm = d.get("arm") or {}
+    if arm.get("fatal") != "truncated":
+        return None
+    ans_path = path[:-5] + ".answer.txt"
+    if not os.path.exists(ans_path):
+        return None
+    corpus_name = d.get("corpus")
+    if not corpus_name:
+        test = d.get("test")
+        if test:
+            try:
+                import test_needles_v2 as v2
+                meta = v2.NAMED_TESTS.get(test) or {}
+                corpus_name = meta.get("subset_corpus") or meta.get("corpus")
+            except Exception:
+                pass
+    if not corpus_name:
+        return None
+    cpath = _corpus_path(corpus_name)
+    if not cpath:
+        return None
+    try:
+        with open(cpath, encoding="utf-8") as fh:
+            needles = json.load(fh).get("needles", [])
+        keys = {n["word"]: int(n["value"]) for n in needles}
+        if not keys:
+            return None
+        correct = set()
+        line_re = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*:\s*(\d{5})\s*$")
+        with open(ans_path, encoding="utf-8") as fh:
+            for line in fh:
+                m = line_re.match(line)
+                if m and keys.get(m.group(1)) == int(m.group(2)):
+                    correct.add(m.group(1))
+        return len(correct), len(keys)
+    except Exception:
+        return None
+
+
 def collect_series(pattern):
-    """Return {effort: [(context_k, miss_pct), ...]} sorted by context."""
+    """Return {effort: [(context_k, miss_pct, partial), ...]} sorted by context."""
     out = {}
     for path in sorted(glob.glob(pattern)):
         base = os.path.basename(path)
@@ -59,14 +113,23 @@ def collect_series(pattern):
         if isinstance(levels, dict) and levels:
             for lv, r in levels.items():
                 n = r.get("n_expected") or N_EXPECT.get(ctx)
-                out.setdefault(lv, []).append((ctx, _miss_pct(r.get("recall"), n)))
+                out.setdefault(lv, []).append(
+                    (ctx, _miss_pct(r.get("recall"), n), False))
             continue
         if d.get("arm") is None:
             continue
         effort = m.group(2) or d.get("reasoning_effort") or "default"
         g = (d.get("arm") or {}).get("grade") or {}
         n = g.get("n_expected") or N_EXPECT.get(ctx)
-        out.setdefault(effort, []).append((ctx, _miss_pct(g.get("strict_recall"), n)))
+        rec = g.get("strict_recall")
+        partial = bool(g.get("truncated"))
+        if rec is None:
+            pr = _partial_truncated(path, d, ctx, n)
+            if pr is not None:
+                rec, n = pr
+                partial = True
+        out.setdefault(effort, []).append(
+            (ctx, _miss_pct(rec, n), partial))
     for lv in out:
         out[lv].sort(key=lambda x: x[0])
     return out
@@ -134,13 +197,8 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series, corpora=N
     y_bot = offset_y + height - mb
 
     efforts = _order_efforts(series)
-    all_ctx = sorted({c for lv in efforts for c, _ in series[lv]})
-    if not all_ctx:
-        draw.text((offset_x + width / 2, offset_y + height / 2),
-                  "no data", font=f_axis, fill=fg, anchor="mm")
-        return
-    lo = math.log2(min(all_ctx)) - 0.18
-    hi = math.log2(max(all_ctx)) + 0.18
+    lo = math.log2(8) - 0.18
+    hi = math.log2(384) + 0.18
 
     def xp(ctx):
         return x0 + (math.log2(ctx) - lo) / (hi - lo) * (x1 - x0)
@@ -178,39 +236,75 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series, corpora=N
         y = yp(pct)
         draw.line([(x0, y), (x1, y)], fill=grid, width=1)
         draw.text((x0 - 12, y), f"{pct}%", font=f_tick, fill=fg, anchor="rm")
-    for ctx in all_ctx:
+    for ctx in AXIS_CONTEXTS:
         x = xp(ctx)
         draw.line([(x, y_top), (x, y_bot)], fill=grid, width=1)
         draw.text((x, y_bot + 28), f"{ctx}K", font=f_tick, fill=fg, anchor="mm")
     draw.line([(x0, y_top), (x0, y_bot), (x1, y_bot)], fill=fg, width=2)
 
+    if not efforts:
+        draw.text((offset_x + width / 2, offset_y + height / 2),
+                  "no data", font=f_axis, fill=fg, anchor="mm")
+        return
+
     leg_x = x0 + 14
     leg_y = y_top + 14
+    used_rows = 0
+    has_unscored = False
+    has_na = False
     for i, lv in enumerate(efforts):
         color = COLORS.get(lv, (80, 80, 120))
-        pts = series[lv]
-        xy = [(xp(c), yp(p)) for c, p in pts]
-        if len(xy) > 1:
-            draw.line(xy, fill=color, width=4)
-        for idx, (x, y) in enumerate(xy):
-            hollow = pts[idx][1] >= 99.9
-            _marker(x, y, i, color, hollow=hollow)
+        real = {p[0]: p for p in series.get(lv, [])}
+        real_pts = [real[c] for c in AXIS_CONTEXTS if c in real]
+        if len(real_pts) > 1:
+            draw.line([(xp(p[0]), yp(p[1])) for p in real_pts],
+                      fill=color, width=4)
+        for ctx in AXIS_CONTEXTS:
+            p = real.get(ctx)
+            if p is None:
+                has_na = True
+                is_na = True
+                pct = 100.0
+                partial = False
+            else:
+                is_na = False
+                pct = p[1]
+                partial = bool(p[2]) if len(p) > 2 else False
+            x, y = xp(ctx), yp(pct)
+            hollow = is_na or partial or pct >= 99.9
+            marker_color = (140, 140, 140) if is_na else color
+            _marker(x, y, i, marker_color, hollow=hollow)
             left_right = 1 if i % 2 == 0 else -1
             tx = x + 10 * left_right
             ty = y - 20 if y > y_top + 34 else y + 10
-            draw.text((tx, ty), _fmt_pct(pts[idx][1]), font=f_small,
-                      fill=color, anchor="la" if left_right > 0 else "ra")
+            if is_na:
+                text = "NA"
+            else:
+                text = _fmt_pct(pct) + ("*" if partial else "")
+                if hollow:
+                    has_unscored = True
+            draw.text((tx, ty), text, font=f_small, fill=marker_color,
+                      anchor="la" if left_right > 0 else "ra")
         # legend entry
-        ly = leg_y + i * 27
+        ly = leg_y + used_rows * 27
         draw.line([(leg_x, ly + 9), (leg_x + 34, ly + 9)], fill=color, width=5)
         _marker(leg_x + 17, ly + 9, i, color)
         draw.text((leg_x + 45, ly + 2), lv, font=f_tick, fill=fg)
-    # hollow-marker legend key (only needed when a panel has an empty-content point)
-    if any(p >= 99.9 for lv in efforts for _, p in series[lv]):
-        ly = leg_y + len(efforts) * 27 + 5
+        used_rows += 1
+    # hollow-marker legend keys
+    if has_unscored:
+        ly = leg_y + used_rows * 27 + 5
         draw.ellipse([leg_x + 10, ly, leg_x + 24, ly + 14], outline=(90, 90, 90),
                      width=3, fill=bg)
-        draw.text((leg_x + 45, ly - 3), "EMPTY_CONTENT (100%)", font=f_tick, fill=fg)
+        draw.text((leg_x + 45, ly - 3), "UNSCORED / PARTIAL (100% or *)",
+                  font=f_tick, fill=fg)
+        used_rows += 1
+    if has_na:
+        ly = leg_y + used_rows * 27 + 5
+        draw.ellipse([leg_x + 10, ly, leg_x + 24, ly + 14], outline=(140, 140, 140),
+                     width=3, fill=bg)
+        draw.text((leg_x + 45, ly - 3), "NA (no result, at 100%)",
+                  font=f_tick, fill=fg)
 
     # corpus filenames at the bottom of each panel
     if corpora:
@@ -244,8 +338,8 @@ def render_png(datasets, out_path):
     draw = __import__("PIL.ImageDraw", fromlist=["ImageDraw"]).Draw(img)
     f_note = _font("DejaVuSans.ttf", 15)
     draw.text((20, ph + 18),
-              "Miss rate = missed needles / expected needles. EMPTY_CONTENT arms "
-              "(no scored answer) are plotted at 100% and drawn as hollow markers.",
+              "Miss rate = missed/expected. Unscored: hollow, EMPTY_CONTENT at 100% "
+              "or truncated partial (*). NA = no result at 100%. X-axis fixed 8K-384K.",
               font=f_note, fill=(70, 70, 70))
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     img.save(out_path)

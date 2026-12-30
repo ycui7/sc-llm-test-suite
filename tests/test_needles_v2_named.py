@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 import test_needles_v2 as v2          # noqa: E402
-from fake_endpoint import (FakeEndpoint, varying_reply,  # noqa: E402
+from fake_endpoint import (FakeEndpoint, NEEDLE_LINE_RE, varying_reply,  # noqa: E402
                            echo_all_needles)
 
 CORPORA = ROOT / "corpora"
@@ -97,14 +97,16 @@ class TestNamedRegistry(unittest.TestCase):
                                                                "common-word-needle-384k"]))
 
     def test_quick_needle_tests_outside_main_ladder(self):
-        # Owner directive 2026-12-28: standalone 32K/64K quick tests derived by
-        # excerpting the longest ladder corpus (384K, 3072 needles); exact
-        # planted-needle counts (256/512), approximate context length; saved
-        # text-file byte-offset vs needle-count record.
+        # Owner directive 2026-12-28 + 2026-12-30: standalone 8K/16K/32K/64K
+        # quick tests derived by excerpting the longest ladder corpus (384K,
+        # 3072 needles); exact planted-needle counts (64/128/256/512),
+        # approximate context length; saved text-file byte-offset vs
+        # needle-count record.
         labels = [x[0] for x in v2.QUICK_EXCERPT_TESTS]
-        self.assertEqual(labels, ["32k", "64k"])
-        self.assertNotIn("quick-needle-32k", v2.LENGTH_TEST_NAMES)
-        self.assertNotIn("quick-needle-64k", v2.LENGTH_TEST_NAMES)
+        self.assertEqual(labels, ["8k", "16k", "32k", "64k"])
+        for name in ("quick-needle-8k", "quick-needle-16k",
+                     "quick-needle-32k", "quick-needle-64k"):
+            self.assertNotIn(name, v2.LENGTH_TEST_NAMES)
         longest = v2.NAMED_TESTS["common-word-needle-384k"]
         for label, name, needles, approx in v2.QUICK_EXCERPT_TESTS:
             self.assertIn(name, v2.NAMED_TESTS)
@@ -149,7 +151,17 @@ class TestNamedRegistry(unittest.TestCase):
             g = needle_guard.guard(subset, prompt)
             self.assertTrue(g["ok"], name)
         self.assertEqual(sorted(v2.QUICK_TEST_NAMES),
-                         sorted(["quick-needle-32k", "quick-needle-64k"]))
+                         sorted(["quick-needle-8k", "quick-needle-16k",
+                                 "quick-needle-32k", "quick-needle-64k"]))
+
+    def test_short_quick_budget_uses_thinking_floor(self):
+        b, room = v2.completion_budget(64, 128, 8000, 131072)
+        self.assertEqual(b, 32768)
+        self.assertEqual(room, 122048)
+        b16, _ = v2.completion_budget(128, 128, 16000, 131072)
+        self.assertEqual(b16, 32768)
+        b64, _ = v2.completion_budget(512, 128, 64000, 131072)
+        self.assertEqual(b64, 65536)
 
 
 class TestCorpusShape(unittest.TestCase):
@@ -278,6 +290,38 @@ class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
             self.assertEqual(g["duplicates"], 0)
             self.assertEqual(g["corpus_sha256"],
                              "80281064c210aaad2ad13d7cb3682af09e3082efcc8169d00683ac38c3a79f21")
+        finally:
+            self.ep.close()
+
+    def test_truncated_arm_is_graded_partially(self):
+        """finish=length must grade observed content, not refuse the arm."""
+        def partial_length(body, i):
+            prompt = body["messages"][0]["content"]
+            lines = [f"{w}: {v}" for w, v in NEEDLE_LINE_RE.findall(prompt)][:20]
+            content = "\n".join(lines) + "\n"
+            ct = max(1, len(content) // 4)
+            return {
+                "choices": [{"message": {"content": content,
+                                         "reasoning_content": ""},
+                             "finish_reason": "length"}],
+                "usage": {"prompt_tokens": max(1, len(prompt) // 4),
+                          "completion_tokens": ct,
+                          "total_tokens": max(1, len(prompt) // 4) + ct},
+            }
+        self.ep = FakeEndpoint(responder=partial_length)
+        try:
+            rc = self._run(["--test", "common-word-needle-retrieval"])
+            self.assertEqual(rc.returncode, 5, rc.stdout + rc.stderr)
+            self.assertIn("PARTIAL_TRUNCATED", rc.stdout + rc.stderr)
+            g = json.loads((Path(self.tmp.name) / "arm.grade.json").read_text())
+            self.assertTrue(g.get("truncated"))
+            self.assertTrue(g.get("partial"))
+            self.assertEqual(g["strict_recall"], 20)
+            self.assertEqual(g["finish_reason"], "length")
+            self.assertEqual(g["verdict"], "FAIL")
+            summary = json.loads((Path(self.tmp.name) / "result.json").read_text())
+            self.assertEqual(summary["arm"]["grade"]["strict_recall"], 20)
+            self.assertEqual(summary["arm"]["grade"]["truncated"], True)
         finally:
             self.ep.close()
 

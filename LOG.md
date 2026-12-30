@@ -409,3 +409,15 @@ Owner reporting format: for each context length report only the best thinking-le
 * `test_needles_v2.py` effort-sweep levels now carry `elapsed_s`; end-of-sweep report prints the one-row best table. `run_needle_quick.py` and `run_needle_length_ladder.py` summaries print the same table for their rungs.
 * `plot_missrate_context.py`: PNG plot of miss rate (%) over context length on a base-2 log x axis, one curve per reasoning level, empty-content arms at 100% with hollow markers; accepts single-arm result JSONs or effort-sweep JSONs. Title format `vendor/repo [quant] [ctx]`; corpus filenames are listed at the bottom of each panel. Current Qwen38/Qwen4 plots in `results/needle_missrate_*.png`.
 * Full quick/ladder runs now emit `missrate.png` in their `--out-dir` automatically (`--plot-title` overrides the title). Tests: `tests/test_needle_report.py` (5) + `tests/test_plot_missrate_context.py` (5); full suite 156/156 OK.
+
+## 2026-12-30 — 8K/16K quick needle corpora + plot axis
+
+Owner directive: add 8K and 16K needle tests for tiny models; tiny models otherwise have nothing to pass; update plot script.
+
+* `build_excerpt_index.py`: `QUICK_TARGETS` adds `8k:64` and `16k:128`; excerpt index rebuilt with `8k` (`prefix_end_byte=38012`) and `16k` (`prefix_end_byte=76682`) targets; reference haystack sha unchanged (`9d97d778…`).
+* Vendored new excerpt subsets: `corpora/corpus-64-common-key-8k-s384.json` (64 needles, sha `39292f38…`) and `corpora/corpus-128-common-key-16k-s384.json` (128 needles, sha `4493c71e…`); hashes pinned in `test_needles_v2.QUICK_SUBSET_CORPORA`; registered as `quick-needle-8k` / `quick-needle-16k` (outside the main ladder).
+* `validate_needle_corpora.py` offline validation: 8K/16K PASS needle guard + `CORPUS_UNAMBIGUOUS`; receipts in `corpora/validation/`.
+* `test_needles_v2.py`: quick tests gained 8K/16K; new `completion_budget()` applies the 32768 thinking-answer floor to very short tests (64 × 128 = 8192 → 32768; 128 × 128 = 16384 → 32768), ctx-capped, preventing `PRECHECK_BUDGET_FLOOR` refusal.
+* `run_needle_quick.py`: default lengths now `8k,16k,32k,64k`; docs/validation/AGENTS updated.
+* `plot_missrate_context.py`: x-axis fixed **8K–384K** (ticks 8K,16K,32K,64K,128K,192K,256K,384K); `CTX_RE` and `N_EXPECT` include 8K/16K; missing points remain NA at 100%. Existing plots regenerated with `*_axis8-384.png` names (new filenames avoid client cache).
+* Tests: 165/165 OK (`python3 -m unittest discover tests -q`).

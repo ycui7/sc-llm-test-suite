@@ -10,12 +10,12 @@ Ladder corpora (common-word-needle-128k / -192k / -256k / -384k):
      and require VERDICT CORPUS_UNAMBIGUOUS;
   5. write a validation receipt (json) — no chat/completion request is sent.
 
-Quick excerpt corpora (quick-needle-32k / quick-needle-64k):
+Quick excerpt corpora (quick-needle-8k / -16k / -32k / -64k):
   Derived from the longest ladder corpus (384K, 3072 needles) by the saved
-  text-file offset vs needle-count record. Needle count is exact (256 / 512);
-  context length is approximate and NOT calibrated. Validation checks the
-  source sha, reference sha, exact planted-needle count, needle guard, and
-  corpus-gen prove — all offline (zero network / LLM requests).
+  text-file offset vs needle-count record. Needle count is exact (64 / 128 /
+  256 / 512); context length is approximate and NOT calibrated. Validation
+  checks the source sha, reference sha, exact planted-needle count, needle
+  guard, and corpus-gen prove — all offline (zero network / LLM requests).
 
 Exit 0 only if every selected corpus validates.
 """
@@ -71,9 +71,9 @@ def main():
     ap.add_argument("--model", required=True, help="served model name")
     ap.add_argument("--out-dir", default=os.path.join(HERE, "corpora", "validation"),
                     help="receipt output directory")
-    ap.add_argument("--lengths", default="128k,192k,256k,384k,32k,64k",
+    ap.add_argument("--lengths", default="128k,192k,256k,384k,8k,16k,32k,64k",
                     help="comma list of corpus labels to validate "
-                         "(ladder: 128k,192k,256k,384k; quick: 32k,64k)")
+                         "(ladder: 128k,192k,256k,384k; quick: 8k,16k,32k,64k)")
     ap.add_argument("--tol-frac", type=float, default=v2.TARGET_PROMPT_TOL_FRAC,
                     help="prompt-token calibration tolerance (default 0.005 = 0.5%%; ladder only)")
     ap.add_argument("--corpus-gen-script",

@@ -94,6 +94,7 @@ class TestThinkFields(unittest.TestCase):
         p = v2.apply_think_fields({"model": "m"}, "off", "low")
         self.assertIs(p["thinking"], False)
         self.assertEqual(p["reasoning_effort"], "low")
+        self.assertIs(p["chat_template_kwargs"]["enable_thinking"], False)
 
 
 class TestEffortSweepAndConcurrency(unittest.TestCase):
