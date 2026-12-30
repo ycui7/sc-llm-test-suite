@@ -228,6 +228,58 @@ def collect_corpora(pattern):
     return sorted(out)
 
 
+def collect_speed(pattern):
+    """Return {ctx: {"pp", "tg", "effort", "cold"}} from saved arm timings.
+
+    Per context, prefer a cold-prefill arm (cached_tokens <= 2 or < 5% of prompt)
+    with the highest uncached prefill rate; if every arm reused a cached prefix,
+    fall back to the highest uncached pp reported. pp = pp_tps_uncached (or pp_tps)
+    in t/s; tg = tg_tps in t/s. Missing timings are simply absent.
+    """
+    out = {}
+    for path in sorted(glob.glob(pattern)):
+        base = os.path.basename(path)
+        m = CTX_RE.search(base)
+        if not m:
+            continue
+        ctx = int(m.group(1)[:-1])
+        try:
+            with open(path, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except Exception:
+            continue
+        arms = []
+        if isinstance(d.get("arms"), list):
+            for a in d["arms"]:
+                if isinstance(a, dict) and isinstance(a.get("timing"), dict):
+                    arms.append((a.get("effort") or "default", a["timing"]))
+        elif isinstance(d.get("arm"), dict) and isinstance(d["arm"].get("timing"), dict):
+            eff = m.group(2) or d.get("reasoning_effort") or "default"
+            arms.append((eff, d["arm"]["timing"]))
+        elif isinstance(d.get("timing"), dict):
+            arms.append((m.group(2) or "default", d["timing"]))
+        for eff, t in arms:
+            pp = t.get("pp_tps_uncached")
+            if pp is None:
+                pp = t.get("pp_tps")
+            tg = t.get("tg_tps")
+            if pp is None or tg is None:
+                continue
+            pt = t.get("prompt_tokens") or 0
+            cached = t.get("cached_tokens") or 0
+            cold = (cached <= 2) or (pt > 0 and cached / pt < 0.05)
+            cand = {"pp": float(pp), "tg": float(tg),
+                    "effort": str(eff), "cold": bool(cold)}
+            prev = out.get(ctx)
+            if prev is None:
+                out[ctx] = cand
+            elif cand["cold"] and not prev["cold"]:
+                out[ctx] = cand
+            elif cand["cold"] == prev["cold"] and cand["pp"] > prev["pp"]:
+                out[ctx] = cand
+    return out
+
+
 def _order_efforts(series):
     known = [x for x in EFFORT_ORDER if x in series]
     rest = sorted(k for k in series if k not in EFFORT_ORDER)
@@ -410,7 +462,30 @@ def render_png(datasets, out_path, meta=None):
     from PIL import Image
     panels = len(datasets)
     pw, ph = 1200, 920
-    img = Image.new("RGB", (pw * panels, ph + 55), (255, 255, 255))
+    footer_lines = []
+    for item in datasets:
+        speeds = item[4] if len(item) > 4 else None
+        if not speeds:
+            continue
+        pieces = [f"{ctx}K {speeds[ctx]['pp']:,.0f}/{speeds[ctx]['tg']:.1f}"
+                  for ctx in AXIS_CONTEXTS if ctx in speeds]
+        if pieces:
+            footer_lines.append("Speed pp/tg (t/s, cold-prefill arm at each rung): "
+                                + " · ".join(pieces))
+    f_speed = _font("DejaVuSans.ttf", 14)
+    wrapped = []
+    for text in footer_lines:
+        cur = ""
+        for word in text.split(" "):
+            cand = (cur + " " + word).strip()
+            if cur and f_speed.getlength(cand) > pw * panels - 40:
+                wrapped.append(cur)
+                cur = word
+            else:
+                cur = cand
+        if cur:
+            wrapped.append(cur)
+    img = Image.new("RGB", (pw * panels, ph + 55 + len(wrapped) * 19), (255, 255, 255))
     for i, item in enumerate(datasets):
         title, series = item[0], item[1]
         corpora = item[2] if len(item) > 2 else []
@@ -422,6 +497,10 @@ def render_png(datasets, out_path, meta=None):
               "Miss rate = missed/expected. Unscored: hollow, EMPTY_CONTENT at 100% "
               "or truncated partial (*). NA = no result at 100%. X-axis fixed 8K-384K.",
               font=f_note, fill=(70, 70, 70))
+    cy = ph + 38
+    for line in wrapped:
+        draw.text((20, cy), line, font=f_speed, fill=(70, 70, 70))
+        cy += 19
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     img.save(out_path)
 
@@ -449,9 +528,10 @@ def plot_results_dir(results_dir, out_path, title, meta=None):
     pattern = os.path.join(results_dir, "*.json")
     series = collect_series(pattern)
     corpora = collect_corpora(pattern)
+    speeds = collect_speed(pattern)
     if meta is None:
         meta = _load_results_meta(results_dir) or {}
-    render_png([(title, series, corpora, meta)], out_path)
+    render_png([(title, series, corpora, meta, speeds)], out_path)
     return out_path
 
 
@@ -490,7 +570,8 @@ def main():
         if "::" not in spec:
             raise SystemExit(f"FATAL: --series must be TITLE::GLOB, got {spec!r}")
         title, pattern = spec.split("::", 1)
-        datasets.append((title, collect_series(pattern), collect_corpora(pattern), meta))
+        datasets.append((title, collect_series(pattern), collect_corpora(pattern),
+                         meta, collect_speed(pattern)))
     render_png(datasets, args.out, meta=meta)
     print(f"wrote {args.out}")
 

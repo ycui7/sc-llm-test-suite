@@ -541,3 +541,13 @@ it makes NO engine requests. Fleet helper: `hyperflare-fleet/scripts/replot_ladd
 Owner directive after a glm53f replot showed 64K–256K NA: a single rung (384K-only)
 is not a qualification run. Always invoke the full ladder `run_needle_length_ladder.py`
 (default 8k..384k; qwen4 256K ctx caps at 8k..256k). README states the rule.
+
+## 2026-12-30 — missrate plot footer reports pp and tg speed (owner directive)
+
+`plot_missrate_context.py` now collects arm timings from the saved rung JSONs and prints a
+footer line: `Speed pp/tg (t/s, cold-prefill arm at each rung): 8K ... · 384K ...`
+Per context it picks the cold-prefill arm (cached_tokens <= 2 or <5% of prompt) with the
+highest uncached pp (`pp_tps_uncached`, fallback `pp_tps`) and reports that arm's pp and
+`tg_tps`. If every arm reused a cached prefix it falls back to the highest uncached pp.
+Existing plots regenerate from saved JSONs via `run_needle_length_ladder.py --replot` —
+no rerun needed. Tests: `tests/test_plot_missrate_context.py::test_collect_speed_*`.

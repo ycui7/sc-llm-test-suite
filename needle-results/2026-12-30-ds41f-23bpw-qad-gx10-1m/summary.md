@@ -46,6 +46,7 @@
 - All rungs / efforts with `finish=stop`.
 - Plot: `ladder/missrate.png` (8K–384K miss rate vs context, one curve per effort, provenance footer).
 - Ladder json: `ladder/ladder.json`; per-rung summaries + grade files in `ladder/`.
+- PNG footer speed line: `pp/tg` (t/s) per rung from the cold-prefill arm timings — 8K 5,308/72.3 · 16K 5,917/87.0 · 32K 6,223/71.9 · 64K 6,677/73.2 · 128K 6,532/80.2 · 192K 6,568/76.3 · 256K 6,458/74.6 · 384K 6,252/70.6.
 
 ![needle miss rate 8K-384K](ladder/missrate.png)
 

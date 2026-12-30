@@ -74,6 +74,39 @@ class TestPlotMissrateContext(unittest.TestCase):
             series = pm.collect_series(os.path.join(d, "m-*.json"))
             self.assertEqual([x[0] for x in series["xhigh"]], [32, 128])
 
+    def test_collect_speed_prefers_cold_prefill_arm(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m-384k.json")
+            with open(p, "w") as f:
+                json.dump({"arms": [
+                    {"effort": "high", "timing": {"pp_tps": 2000032.6,
+                                                  "pp_tps_uncached": 10.4,
+                                                  "tg_tps": 73.25,
+                                                  "cached_tokens": 384778,
+                                                  "prompt_tokens": 384780}},
+                    {"effort": "max", "timing": {"pp_tps": 6251.7,
+                                                 "pp_tps_uncached": 6251.7,
+                                                 "tg_tps": 70.57,
+                                                 "cached_tokens": 1,
+                                                 "prompt_tokens": 384780}},
+                ]}, f)
+            speeds = pm.collect_speed(os.path.join(d, "m-*.json"))
+            self.assertEqual(speeds[384]["effort"], "max")
+            self.assertAlmostEqual(speeds[384]["pp"], 6251.7)
+            self.assertAlmostEqual(speeds[384]["tg"], 70.57)
+
+    def test_collect_speed_single_arm_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m-32k-high.json")
+            with open(p, "w") as f:
+                json.dump({"arm": {"timing": {"pp_tps": 3000.0,
+                                              "tg_tps": 80.0,
+                                              "cached_tokens": 1}}}, f)
+            speeds = pm.collect_speed(os.path.join(d, "m-*.json"))
+            self.assertEqual(speeds[32]["effort"], "high")
+            self.assertAlmostEqual(speeds[32]["pp"], 3000.0)
+            self.assertAlmostEqual(speeds[32]["tg"], 80.0)
+
     def test_collect_corpora_reads_field_and_named_test_map(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "a-32k-high.json"), "w") as f:
