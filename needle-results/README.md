@@ -15,18 +15,19 @@ needle run is copied here so the numbers, grades and plots live in the repo.
 ## Plot commands (suite's own tools, no hand-rolled charts)
 
 ```
-env -u PYTHONPATH ~/benchy-venv/bin/python plot_needles_v2.py <results-dir> <out-prefix>
-#   reads needles-v2-common.json / needles-v2-codeword.json -> <out-prefix>-<name>.png
+python3 run_needle_length_ladder.py --base-url <url>/v1 --model <id> --api-key none \
+  --ctx <ctx> --out-dir <results>/ladder --plot-title "<label>"
+#   full 8K..384K context ladder -> <results>/ladder/missrate.png (+ ladder.json, per-rung JSON/logs)
 
 ~/.local/bin/python plot_missrate_context.py --series "<label> <glob>" \
   --engine-name "…" --gpu-type "…" --vram "…" --driver "…" --cuda "…" --out missrate.png
-#   8K..384K miss-rate vs context curves with provenance footer
+#   8K..384K miss-rate vs context curves with provenance footer (manual re-plot)
 ```
 
 ## Rules
 
 - Runs are engine-direct (`--base-url http://<host>:8000/v1`, bare served name, keyless); never through Bifrost.
-- Repeat arms must be prompt-independent (`--vary-prompt`); record `cached_tokens` per arm and flag warm replays.
+- Run each suite test ONCE with suite defaults — never add `--repeats` / `--vary-prompt` (owner directive 2026-12-30).
 - Record the suite commit hash that produced the run in `summary.md`.
 - Never edit a stored JSON to change a result; append a dated note in `summary.md` instead.
 - Empty-content/truncated arms are INCONCLUSIVE, never scored as recall.

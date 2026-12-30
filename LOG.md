@@ -522,3 +522,10 @@ context** curve (`missrate.png` from `run_needle_length_ladder.py` via
   deliverable.
 * Fleet battery scripts (hyperflare-fleet/scripts/battery_*.sh) now invoke
   `run_needle_length_ladder.py` for the needle phase and deliver `ladder/missrate.png`.
+
+## 2026-12-30 — plot_needles_v2.py REMOVED (owner directive)
+
+Owner directive: remove the 4-panel needle plot from the suite. `plot_needles_v2.py`
+is deleted; its four-panel figure is no longer produced by any suite tool. The
+needle plot is `missrate.png` (8K–384K miss rate vs context) written by
+`run_needle_length_ladder.py` via `plot_missrate_context.py`.

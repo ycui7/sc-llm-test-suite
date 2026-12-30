@@ -154,5 +154,6 @@ python3 run_needle_length_ladder.py --base-url <url>/v1 --model <id> --api-key n
 # -> <results>/ladder/missrate.png, ladder.json, one JSON+log per rung
 ```
 
-The four-panel `plot_needles_v2.py` figure is for ad-hoc multi-arm debugging only and
-is not a qualification deliverable.
+The four-panel `plot_needles_v2.py` figure has been REMOVED from the suite (owner
+directive 2026-12-30). `missrate.png` from the context ladder is the only needle
+plot this suite produces.
