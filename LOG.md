@@ -507,3 +507,18 @@ needles (`missed * 400 <= n_expected`), zero fabricated, zero duplicates.
   2 missed FAIL). Grade JSON `miss_tolerance_frac` now 0.0025.
 * Allowed misses: 64/128/256 -> 0; 512 -> 1; 1024 -> 2; 1536 -> 3; 2048 -> 5;
   3072 -> 7. README table and criterion paragraph updated.
+
+## 2026-12-30 — needle qualification plot = 8K–384K miss-rate ladder (owner directive)
+
+Owner directive: the needle test's output plot must be the **8K to 384K miss-rate vs
+context** curve (`missrate.png` from `run_needle_length_ladder.py` via
+`plot_missrate_context.py`), not the four-panel `plot_needles_v2.py` figure.
+
+* `run_needle_length_ladder.py` (default lengths 8k,16k,32k,64k,128k,192k,256k,384k)
+  is THE qualification needle run: it writes `<out-dir>/missrate.png`, `ladder.json`,
+  and per-rung JSON + log. Quick rungs (8K–64K) skip the pretest ramp; calibrated rungs
+  (128K–384K) keep it.
+* `plot_needles_v2.py` stays for ad-hoc multi-arm debugging only — NOT a qualification
+  deliverable.
+* Fleet battery scripts (hyperflare-fleet/scripts/battery_*.sh) now invoke
+  `run_needle_length_ladder.py` for the needle phase and deliver `ladder/missrate.png`.

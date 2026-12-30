@@ -142,3 +142,17 @@ passes (`VERIFIED`) — any FAIL means the deployment is NOT verified.
   engine endpoint. Flags: `--no-preserve-thinking` (control run, thinking is not
   replayed), `--allow-no-reasoning` (waive C4c for a non-thinking model),
   `--think-kwargs '<json>'` (template-kwarg override).
+
+## Needle qualification plot (owner directive 2026-12-30)
+
+The needle test's qualification deliverable is the **miss rate vs context length
+plot covering 8K–384K** — run the full context ladder and take its `missrate.png`:
+
+```
+python3 run_needle_length_ladder.py --base-url <url>/v1 --model <id> --api-key none \
+    --ctx <ctx> --out-dir <results>/ladder --plot-title "<vendor/repo [quant] [ctx]>"
+# -> <results>/ladder/missrate.png, ladder.json, one JSON+log per rung
+```
+
+The four-panel `plot_needles_v2.py` figure is for ad-hoc multi-arm debugging only and
+is not a qualification deliverable.
