@@ -548,6 +548,27 @@ class TestAnswerContractAndUniformPlacement(unittest.TestCase):
         self.assertEqual(g2["strict_recall"], 0)
         self.assertEqual(g2["verdict"], "FAIL")
 
+    def test_pass_allows_at_most_0_1_percent_missing(self):
+        needles = self._needles(1000)
+        lines = [f"{x['word']}: {x['value']}" for x in needles]
+        # 1/1000 = 0.1% missed -> PASS
+        g1 = v2.grade("\n".join(lines[1:]), needles)
+        self.assertEqual(g1["strict_recall"], 999)
+        self.assertEqual(g1["missed"], 1)
+        self.assertEqual(g1["verdict"], "PASS")
+        self.assertEqual(g1["miss_tolerance_frac"], 0.001)
+        # 2/1000 = 0.2% missed -> FAIL
+        g2 = v2.grade("\n".join(lines[2:]), needles)
+        self.assertEqual(g2["strict_recall"], 998)
+        self.assertEqual(g2["verdict"], "FAIL")
+        # A wrong value counts as a miss; one wrong value is within 0.1% at n=1000.
+        bad = lines[:-1] + [f"{needles[-1]['word']}: 99999"]
+        self.assertEqual(v2.grade("\n".join(bad), needles)["verdict"], "PASS")
+        # Fabricated and duplicate lines still fail even with zero misses.
+        full = "\n".join(lines)
+        self.assertEqual(v2.grade(full + "\nbogus-key: 12345", needles)["verdict"], "FAIL")
+        self.assertEqual(v2.grade(full + "\n" + lines[0], needles)["verdict"], "FAIL")
+
     def test_needles_uniformly_distributed_across_context(self):
         needles = self._needles(40)
         story = [f"Filler {i}. " + "word " * 50 for i in range(20)]

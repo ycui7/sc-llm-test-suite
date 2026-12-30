@@ -53,8 +53,10 @@ on a shared lane. `tensorfold:num_requests_running == 0` is asserted from /metri
 and re-read after; a persistently busy lane aborts the arm (LANE_BUSY_TIMEOUT) rather than measure
 it, and an arm whose gauge was non-zero around it carries timing_valid=False.
 
-Pass criterion is strict: zero absent, zero wrong-value, zero fabricated, zero duplicates
--- counted from CONTENT only.
+Pass criterion (owner directive 2026-12-30): at most 0.1% of needles may be
+missing/wrong (missed * 1000 <= n_expected), with zero fabricated and zero
+duplicates; counted from CONTENT only. For the ladder corpora that means 0
+allowed at 64-512 needles, 1 at 1024-1536, 2 at 2048, 3 at 3072.
 """
 import argparse
 import collections
@@ -76,6 +78,7 @@ from qc_common import (build_chat_payload, lane_running_requests,  # noqa: E402
 from qc_stream import stream_chat, StreamStall  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+MISS_TOLERANCE_FRAC = 0.001  # <=0.1% missing/wrong needles passes (owner 2026-12-30)
 CORPUS_DIR = os.path.join(HERE, "corpus")
 # concatenation order for the story haystack
 CORPUS_FILES = ["pride_and_prejudice.txt", "sherlock_holmes.txt",
@@ -609,18 +612,26 @@ def grade(answer_text, needles):
         x = meta.get(w)
         if x is not None:
             deciles[int(float(x["pos"]) * 10)] += 1
+    n_expected = len(exp)
+    missed = len(absent) + len(wrong)
+    # Integer boundary: missed / n <= 0.001  <=>  missed * 1000 <= n.
+    passed = (n_expected > 0 and missed * 1000 <= n_expected
+              and not fabricated and dups == 0)
     return {
-        "n_expected": len(exp),
+        "n_expected": n_expected,
         "n_parsed": len(seen),
         "parsed": seen,
-        "strict_recall": len(exp) - len(absent) - len(wrong),
+        "strict_recall": n_expected - missed,
+        "missed": missed,
+        "miss_rate": round(missed / n_expected, 6) if n_expected else None,
+        "miss_tolerance_frac": MISS_TOLERANCE_FRAC,
         "absent": absent,
         "wrong_value": wrong,
         "fabricated": fabricated,
         "duplicates": dups,
         "failures_by_class": by_class(absent + wrong),
         "failures_by_decile": {str(k): v for k, v in sorted(deciles.items())},
-        "verdict": "PASS" if not absent and not wrong and not fabricated and dups == 0 else "FAIL",
+        "verdict": "PASS" if passed else "FAIL",
     }
 
 

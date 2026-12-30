@@ -476,3 +476,23 @@ plot is clean over the 8K–384K axis.
   validation receipts, and `plot_missrate_context` axis 8K–384K were added in
   `c62c6dc`.
 * Tests: `tests/test_needle_runners.py` (2).
+
+## 2026-12-30 — quick descent 32K->16K->8K and 0.1% missing pass tolerance
+
+Owner directives:
+
+* Quick needle run starts at 32K only. If 32K fails, drop to 16K; if 16K fails,
+  drop to 8K; stop at the first PASS. Do not run lower rungs after a PASS and
+  do not run 64K or the 128K-384K ladder for a quick check.
+  - `run_needle_quick.py`: default `--lengths` is now `32k,16k,8k`; stops on
+    first PASS by default (`--no-stop-on-success` runs all selected); result is
+    PASS if any rung passes (`quick_outcome`, exit 0), FAIL if none (1),
+    INSTRUMENT if no usable result (2). Quick JSON records descent order,
+    passed/failed labels, verdict.
+* Pass criterion relaxed: allow at most 0.1% missing/wrong needles
+  (`missed * 1000 <= n_expected`), with zero fabricated and zero duplicates.
+  `wrong_value` counts as a miss. Grade JSON adds `missed`, `miss_rate`,
+  `miss_tolerance_frac` (0.001).
+  - Allowed misses by corpus: 64-512 -> 0; 1024-1536 -> 1; 2048 -> 2; 3072 -> 3.
+* Tests: `tests/test_needle_runners.py` (5 total), `test_needles_v2_named.py`
+  boundary test (1/1000 pass, 2/1000 fail, fabricated/duplicate fail).

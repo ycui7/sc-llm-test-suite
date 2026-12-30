@@ -9,7 +9,31 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
 import run_needle_length_ladder as ladder  # noqa: E402
+import run_needle_quick as quick  # noqa: E402
 import test_needles_v2 as v2  # noqa: E402
+
+
+class TestQuickDescent(unittest.TestCase):
+    def test_default_descent_is_32k_16k_8k(self):
+        self.assertEqual(quick.DEFAULT_LENGTHS, "32k,16k,8k")
+
+    def test_outcome_pass_at_first_success(self):
+        runs = [{"label": "32K", "failed": True, "verdict": "FAIL"},
+                {"label": "16K", "failed": True, "verdict": "FAIL"},
+                {"label": "8K", "failed": False, "verdict": "PASS"}]
+        code, msg = quick.quick_outcome(runs)
+        self.assertEqual(code, 0)
+        self.assertIn("PASS", msg)
+        self.assertIn("8K", msg)
+
+    def test_outcome_fail_and_instrument(self):
+        runs = [{"label": "32K", "failed": True, "verdict": "FAIL"},
+                {"label": "16K", "failed": True, "verdict": "FAIL"},
+                {"label": "8K", "failed": True, "verdict": "FAIL"}]
+        self.assertEqual(quick.quick_outcome(runs)[0], 1)
+        ins = [{"label": "32K", "failed": True, "verdict": "INSTRUMENT",
+                "error": "no result json written"}]
+        self.assertEqual(quick.quick_outcome(ins)[0], 2)
 
 
 class TestLengthLadderRungs(unittest.TestCase):

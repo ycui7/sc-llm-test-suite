@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""Run quick 8K/16K/32K/64K needle tests (excerpts of the longest 384K corpus).
+"""Run the quick needle descent (32K, then 16K, then 8K on failure).
+
+Quick needle run protocol (owner directive 2026-12-30): one quick run starts
+at 32K only. If 32K fails (no effort >= medium passes), drop to 16K; if 16K
+also fails, drop to 8K; stop at the first rung that passes. Do not run lower
+rungs after a pass and do not run the full 64K/128K-384K ladder for a quick
+check.
 
 These are standalone sanity checks outside the prompt-length ladder: the
 planted needle count is exact (8K -> 64, 16K -> 128, 32K -> 256, 64K -> 512)
 at the same density (1024 needles per 128K prompt tokens); context length is
 approximate and is not calibrated. Each rung is a registered named test in
-test_needles_v2.py.
+test_needles_v2.py. Explicit --lengths overrides the descent order; 64K is
+still registered for manual runs.
 
-Exit 0 if all selected quick tests PASS (any effort >= medium); 1 if any FAIL;
-2 if no rung produced a usable result.
+Exit 0 if at least one selected quick test PASSes (first PASS ends the descent);
+1 if no selected rung passes; 2 if no usable result was produced.
 """
 import argparse
 import json
@@ -31,6 +38,28 @@ def derive_tokenize_url(base_url):
     return b + "/tokenize"
 
 
+DEFAULT_LENGTHS = "32k,16k,8k"
+
+
+def quick_outcome(runs):
+    """Return (exit_code, result_message) for a finished quick descent.
+
+    PASS if any rung passed (descent stops at the first PASS). INSTRUMENT (2)
+    only if every run produced no result json; otherwise FAIL (1).
+    """
+    passed = [r for r in runs if not r.get("failed")]
+    if passed:
+        first = passed[0]["label"]
+        seq = ", ".join(f"{r['label']} {'PASS' if not r.get('failed') else 'FAIL'}"
+                        for r in runs)
+        return 0, f"PASS - first PASS at {first} ({seq})"
+    seq = ", ".join(f"{r['label']} {r['verdict']}" for r in runs)
+    if runs and all(str(r.get("error", "")).startswith("no result json")
+                    for r in runs):
+        return 2, f"INSTRUMENT - no usable result ({seq})"
+    return 1, f"FAIL - no rung passed ({seq})"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
@@ -38,7 +67,9 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--api-key", default=os.environ.get("QC_API_KEY"))
     ap.add_argument("--ctx", type=int, default=1_048_576)
-    ap.add_argument("--lengths", default="8k,16k,32k,64k")
+    ap.add_argument("--lengths", default=DEFAULT_LENGTHS,
+                    help="comma list in descent order (default: 32k,16k,8k); "
+                         "64k is still available if named explicitly")
     ap.add_argument("--effort-list", default=None,
                     help="comma list for --effort-sweep; omit = engine discovery")
     ap.add_argument("--per-line-allow", type=int, default=128)
@@ -51,6 +82,10 @@ def main():
     ap.add_argument("--plot-title", default=None,
                     help="title for missrate.png (e.g. 'vendor/repo [quant] [ctx]')")
     ap.add_argument("--stop-on-fail", action="store_true")
+    ap.add_argument("--no-stop-on-success", dest="stop_on_success",
+                    action="store_false", default=True,
+                    help="run every selected rung even after a PASS (default: "
+                         "stop at the first PASS, like the 32K->16K->8K descent)")
     args = ap.parse_args()
 
     tokenize_url = args.tokenize_url or derive_tokenize_url(args.base_url)
@@ -131,8 +166,12 @@ def main():
         quick = {"suite": "needle-quick", "model": args.model,
                  "base_url": args.base_url, "tokenize_url": tokenize_url,
                  "ctx": args.ctx, "effort_list": args.effort_list,
+                 "descend_order": selected,
+                 "stop_on_success": args.stop_on_success,
                  "lengths_run": [r["label"] for r in runs], "runs": runs,
                  "failed_labels": [r["label"] for r in runs if r["failed"]],
+                 "passed_labels": [r["label"] for r in runs if not r["failed"]],
+                 "verdict": "PASS" if any(not r["failed"] for r in runs) else "FAIL",
                  "all_pass": all(r["verdict"] == "PASS" for r in runs),
                  "note": "quick excerpt tests: needle count exact; context length approximate"}
         with open(summary_path, "w", encoding="utf-8") as f:
@@ -141,6 +180,9 @@ def main():
               f"passed_at={run.get('passed_at')} elapsed={elapsed}s log={log_path}",
               flush=True)
         if args.stop_on_fail and run["failed"]:
+            break
+        if args.stop_on_success and not run["failed"]:
+            print(f"QUICK DESCENT STOP: PASS at {label.upper()} - lower rungs not run", flush=True)
             break
 
     print("\nQUICK NEEDLE SUMMARY:", flush=True)
@@ -155,14 +197,10 @@ def main():
         print(f"missrate plot: {plot_path}", flush=True)
     except Exception as e:
         print(f"WARN: missrate plot not written: {e}", flush=True)
-    failed = [r["label"] for r in runs if r["failed"]]
-    print(f"QUICK RESULT: {'PASS' if not failed else 'FAIL'} "
-          f"({len(runs) - len(failed)}/{len(runs)} quick rungs PASS; failed: {failed})",
-          flush=True)
+    code, msg = quick_outcome(runs)
+    print(f"QUICK RESULT: {msg}", flush=True)
     print(f"quick json: {summary_path}", flush=True)
-    if runs and all(r.get("error", "").startswith("no result json") for r in runs):
-        return 2
-    return 0 if not failed else 1
+    return code
 
 
 if __name__ == "__main__":
