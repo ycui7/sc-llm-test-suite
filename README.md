@@ -146,7 +146,8 @@ passes (`VERIFIED`) — any FAIL means the deployment is NOT verified.
 ## Needle qualification plot (owner directive 2026-12-30)
 
 The needle test's qualification deliverable is the **miss rate vs context length
-plot covering 8K–384K** — run the full context ladder and take its `missrate.png`:
+plot covering 8K–384K** — run the full context ladder and take its `missrate.png`.
+**Never run a single rung alone as the qualification needle test (no 384K-only run).**
 
 ```
 python3 run_needle_length_ladder.py --base-url <url>/v1 --model <id> --api-key none \

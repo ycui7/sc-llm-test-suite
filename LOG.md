@@ -535,3 +535,9 @@ Owner directive: plots must regenerate without rerunning the needle test.
 `run_needle_length_ladder.py --replot --out-dir <ladder-dir> [--plot-title T]` re-renders
 `<ladder-dir>/missrate.png` from the saved rung JSONs (reads `ladder.json` for model/title);
 it makes NO engine requests. Fleet helper: `hyperflare-fleet/scripts/replot_ladder.sh`.
+
+## 2026-12-30 — needle qualification = FULL ladder, never 384K-only
+
+Owner directive after a glm53f replot showed 64K–256K NA: a single rung (384K-only)
+is not a qualification run. Always invoke the full ladder `run_needle_length_ladder.py`
+(default 8k..384k; qwen4 256K ctx caps at 8k..256k). README states the rule.
