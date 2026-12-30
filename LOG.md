@@ -528,3 +528,10 @@ Owner directive: remove the 4-panel needle plot from the suite. `plot_needles_v2
 is deleted; its four-panel figure is no longer produced by any suite tool. The
 needle plot is `missrate.png` (8K–384K miss rate vs context) written by
 `run_needle_length_ladder.py` via `plot_missrate_context.py`.
+
+## 2026-12-30 — ladder plot replot without rerunning (owner directive)
+
+Owner directive: plots must regenerate without rerunning the needle test.
+`run_needle_length_ladder.py --replot --out-dir <ladder-dir> [--plot-title T]` re-renders
+`<ladder-dir>/missrate.png` from the saved rung JSONs (reads `ladder.json` for model/title);
+it makes NO engine requests. Fleet helper: `hyperflare-fleet/scripts/replot_ladder.sh`.

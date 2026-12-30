@@ -152,6 +152,9 @@ plot covering 8K–384K** — run the full context ladder and take its `missrate
 python3 run_needle_length_ladder.py --base-url <url>/v1 --model <id> --api-key none \
     --ctx <ctx> --out-dir <results>/ladder --plot-title "<vendor/repo [quant] [ctx]>"
 # -> <results>/ladder/missrate.png, ladder.json, one JSON+log per rung
+
+# re-render the plot later from saved results (NO engine calls):
+python3 run_needle_length_ladder.py --replot --out-dir <results>/ladder [--plot-title "..."]
 ```
 
 The four-panel `plot_needles_v2.py` figure has been REMOVED from the suite (owner
