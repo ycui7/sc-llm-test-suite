@@ -43,6 +43,10 @@ baseline the heavy arms are compared against). Corpora are **vendored** in
 `corpora/` with sha256 pinned in `test_needles_v2.NAMED_TESTS`; the client
 verifies the sha **before** any engine call and aborts on mismatch.
 `test_needles_v2.py --list-tests` prints the registry.
+For a single clean miss-rate plot across the whole 8K–384K axis, use
+`run_needle_length_ladder.py` (default `--lengths` is
+`8k,16k,32k,64k,128k,192k,256k,384k`; quick 8K–64K rungs skip the 32K pretest,
+which applies only to calibrated ladder rungs).
 
 TIMING (2026-12-17): the request is **streamed by default** (qc_stream --
 the suite's ONE timing style) and every arm/repeat persists `pp_tps =

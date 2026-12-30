@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Run the prompt-length needle ladder (128K/192K/256K/384K) on one model.
+"""Run the needle context-length ladder (8K..384K) on one model.
 
-Each rung is its own registered named test with its own vendored corpus and
-target_prompt_tokens pin; test_needles_v2.py calibrates the prompt against
-the live tokenizer to +/-0.5% before sending. This runner records per-rung
-verdicts into one ladder JSON so the failing context length is explicit.
+The 8K/16K/32K/64K rungs are the vendored quick excerpt tests (exact planted
+needle counts 64/128/256/512, approximate context length, no calibration pin);
+the 128K/192K/256K/384K rungs are the calibrated prompt-length ladder. One run
+covers the full 8K-384K plot axis so the miss-rate plot has no NA at short
+contexts. Each rung's verdict is recorded into one ladder JSON so failing
+context lengths are explicit. Quick rungs skip the 32K pretest ramp (they are
+already short-context checks).
 
 Exit 0 only if every rung PASS (any effort >= medium); 1 if any rung FAILs;
 2 if no rung produced a usable result (instrument / launch error).
@@ -28,6 +31,30 @@ def derive_tokenize_url(base_url):
     if b.endswith("/v1"):
         b = b[:-3]
     return b + "/tokenize"
+
+
+DEFAULT_LENGTHS = "8k,16k,32k,64k,128k,192k,256k,384k"
+
+
+def build_rung_map():
+    """Return label -> rung metadata for quick excerpt + calibrated ladder.
+
+    Quick rungs come from test_needles_v2.QUICK_EXCERPT_TESTS (8k/16k/32k/64k;
+    no calibration pin, pretest skipped). Ladder rungs come from
+    test_needles_v2.LENGTH_LADDER (128k/192k/256k/384k; calibrated, pretest ok).
+    """
+    out = {}
+    for label, name, file, sha, target in v2.LENGTH_LADDER:
+        out[label] = {"kind": "ladder", "name": name, "corpus_file": file,
+                      "corpus_sha256": sha, "target_prompt_tokens": target}
+    for label, name, needles, approx_tokens in v2.QUICK_EXCERPT_TESTS:
+        meta = v2.NAMED_TESTS[name]
+        out[label] = {"kind": "quick", "name": name,
+                      "corpus_file": meta["subset_corpus"],
+                      "corpus_sha256": meta["subset_sha256"],
+                      "target_prompt_tokens": approx_tokens,
+                      "excerpt_needles": needles}
+    return out
 
 
 def summarize_summary(summary, target):
@@ -74,7 +101,9 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--api-key", default=os.environ.get("QC_API_KEY"))
     ap.add_argument("--ctx", type=int, default=1_048_576)
-    ap.add_argument("--lengths", default="128k,192k,256k,384k")
+    ap.add_argument("--lengths", default=DEFAULT_LENGTHS,
+                    help="comma list: quick 8k,16k,32k,64k + ladder 128k,192k,256k,384k "
+                         "(default: all eight = clean 8K-384K plot)")
     ap.add_argument("--effort-list", default=None,
                     help="comma list for --effort-sweep (e.g. <model>: high,xhigh; "
                          "<engine>: medium,high,xhigh,max); omit = engine discovery")
@@ -94,11 +123,12 @@ def main():
     args = ap.parse_args()
 
     tokenize_url = args.tokenize_url or derive_tokenize_url(args.base_url)
-    by_label = {x[0]: x for x in v2.LENGTH_LADDER}
+    by_label = build_rung_map()
     selected = [x.strip().lower() for x in args.lengths.split(",") if x.strip()]
     missing = [x for x in selected if x not in by_label]
     if missing:
-        raise SystemExit(f"FATAL: unknown length label(s): {missing}; choose from {sorted(by_label)}")
+        raise SystemExit(f"FATAL: unknown length label(s): {missing}; "
+                         f"choose from {sorted(by_label)}")
 
     out_dir = args.out_dir or os.path.join(
         HERE, "results", "needle-length-ladder-" + time.strftime("%Y%m%d-%H%M%S"))
@@ -109,7 +139,9 @@ def main():
 
     runs = []
     for idx, label in enumerate(selected, 1):
-        _, name, file, sha, target = by_label[label]
+        meta = by_label[label]
+        name = meta["name"]
+        target = meta["target_prompt_tokens"]
         save_path = os.path.join(out_dir, f"{name}.json")
         prefix = os.path.join(out_dir, f"{name}")
         log_path = os.path.join(out_dir, f"{name}.log")
@@ -122,24 +154,32 @@ def main():
                "--out-prefix", prefix, "--save-result", save_path]
         if args.api_key:
             cmd += ["--api-key", args.api_key]
-        if args.pretest:
+        # The 32K pretest ramp applies to calibrated long-context ladder rungs
+        # only; quick rungs are already short-context checks.
+        if meta["kind"] == "ladder" and args.pretest:
             cmd += ["--pretest"]
         if args.effort_list:
             cmd += ["--effort-sweep", "--effort-list", args.effort_list]
         else:
             cmd += ["--effort-sweep"]
         print(f"=== LADDER RUNG {idx}/{len(selected)}: {label.upper()} "
-              f"(target prompt_tokens={target}) ===", flush=True)
+              f"({meta['kind']}, target prompt_tokens={target}) ===", flush=True)
         print("CMD: " + " ".join(cmd), flush=True)
         t0 = time.time()
         with open(log_path, "w", encoding="utf-8") as lf:
             proc = subprocess.run(cmd, stdout=lf, stderr=subprocess.STDOUT,
                                   env=env, text=True)
         elapsed = round(time.time() - t0, 1)
-        run = {"label": label.upper(), "test": name, "corpus_file": file,
-               "corpus_sha256": sha, "target_prompt_tokens": target,
+        run = {"label": label.upper(), "test": name,
+               "kind": meta["kind"],
+               "corpus_file": meta["corpus_file"],
+               "corpus_sha256": meta["corpus_sha256"],
+               "target_prompt_tokens": target,
                "exit_code": proc.returncode, "elapsed_s": elapsed,
                "log": log_path, "result_json": save_path}
+        if meta["kind"] == "quick":
+            run["excerpt_needles"] = meta["excerpt_needles"]
+            run["context_length_exact"] = False
         if os.path.exists(save_path):
             try:
                 summary = json.load(open(save_path, encoding="utf-8"))

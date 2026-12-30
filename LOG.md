@@ -460,3 +460,19 @@ GPU type, VRAM size, driver version, CUDA/ROCm/oneAPI version.
   97887 MiB / driver 620.73.04 / CUDA 13.5.
 * Tests: `tests/test_plot_missrate_context.py` provenance/sidecar tests; full
   suite 166/166 OK.
+
+## 2026-12-30 — ladder runner includes 8K/16K quick rungs by default
+
+Owner directive: add 8K/16K context lengths to the needle test so the output
+plot is clean over the 8K–384K axis.
+
+* `run_needle_length_ladder.py`: `build_rung_map()` merges quick excerpt rungs
+  (`quick-needle-8k/16k/32k/64k`, exact 64/128/256/512 needles, no calibration
+  pin) with calibrated ladder rungs (`128k/192k/256k/384k`).
+* Default `--lengths` is now `8k,16k,32k,64k,128k,192k,256k,384k`: one run
+  emits every point on the 8K–384K plot axis. Quick rungs skip the 32K pretest
+  ramp; `--lengths` selection still accepts any subset.
+* `run_needle_quick.py` already defaults to `8k,16k,32k,64k`; quick corpora,
+  validation receipts, and `plot_missrate_context` axis 8K–384K were added in
+  `c62c6dc`.
+* Tests: `tests/test_needle_runners.py` (2).
