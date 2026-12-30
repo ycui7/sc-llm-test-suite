@@ -63,11 +63,16 @@ class TestBuilder(unittest.TestCase):
             qc_common.build_chat_payload("m", [{"role": "user", "content": "x"}],
                                          temperature=None, max_tokens=4096)
 
-    def test_builder_always_emits_stream_and_max_tokens(self):
+    def test_builder_stream_and_optional_max_tokens(self):
         p = qc_common.build_chat_payload("m", [{"role": "user", "content": "x"}],
                                          temperature=1.0, max_tokens=99, stream=False)
         self.assertIs(p["stream"], False)
         self.assertEqual(p["max_tokens"], 99)
+        # Owner directive 2026-12-30: max_tokens=None means OMIT the key
+        # (let engine/model decide; no requester-side output limit).
+        p2 = qc_common.build_chat_payload("m", [{"role": "user", "content": "x"}],
+                                          temperature=1.0, max_tokens=None, stream=True)
+        self.assertNotIn("max_tokens", p2)
 
     def test_code_inspection_temperature_forwarded_unconditionally(self):
         src = inspect.getsource(qc_common.build_chat_payload)
@@ -112,7 +117,7 @@ class TestWireForwarding(unittest.TestCase):
                              "caller's seed did not reach the wire")
             self.assertEqual(body["model"], "fake-model")
             self.assertIs(body["stream"], True)   # timing default
-            self.assertGreaterEqual(body["max_tokens"], 32768)
+            self.assertNotIn("max_tokens", body)  # engine/model decides; no requester cap
         finally:
             ep.close()
 
@@ -127,7 +132,7 @@ class TestWireForwarding(unittest.TestCase):
             self.assertIs(body["stream"], False)          # pre-timing behaviour preserved
             self.assertEqual(body.get("temperature"), 0.25)
             self.assertEqual(body.get("seed"), 777)
-            self.assertGreaterEqual(body["max_tokens"], 32768)
+            self.assertNotIn("max_tokens", body)  # engine/model decides; no requester cap
         finally:
             ep.close()
 

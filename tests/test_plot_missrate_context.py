@@ -84,6 +84,35 @@ class TestPlotMissrateContext(unittest.TestCase):
             self.assertIn("corpus-a.json", corpora)
             self.assertIn("corpus-1024-common-key-128k-s128.json", corpora)
 
+    def test_meta_lines_carry_engine_and_serving_provenance(self):
+        meta = {"engine_name": "vLLM 0.36.0rc1.dev715",
+                "engine_source": "https://github.com/vllm-project/vllm",
+                "engine_commit": "478fca96c",
+                "gpu_type": "NVIDIA GB10", "gpu_vram": "100805 MiB unified",
+                "driver": "620.73.04", "cuda": "13.0"}
+        lines = pm.meta_lines(meta)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0],
+                         "Engine: vLLM 0.36.0rc1.dev715 · source: "
+                         "https://github.com/vllm-project/vllm · release commit: 478fca96c")
+        self.assertEqual(lines[1],
+                         "Serving: NVIDIA GB10 · VRAM: 100805 MiB unified · "
+                         "driver: 620.73.04 · CUDA 13.0")
+
+    def test_meta_lines_support_rocm_oneapi_and_explicit_missing(self):
+        lines = pm.meta_lines({"rocm": "7.0.2"})
+        self.assertIn("ROCm 7.0.2", lines[1])
+        self.assertNotIn("CUDA ", lines[1])
+        self.assertIn("Engine: not recorded", lines[0])
+        lines2 = pm.meta_lines({"oneapi": "2026.0"})
+        self.assertIn("oneAPI 2026.0", lines2[1])
+        lines3 = pm.meta_lines({})
+        self.assertEqual(lines3[0],
+                         "Engine: not recorded · source: not recorded · "
+                         "release commit: not recorded")
+        self.assertIn("VRAM: not recorded", lines3[1])
+        self.assertIn("CUDA/ROCm/oneAPI: not recorded", lines3[1])
+
     def test_plot_results_dir_emits_png_for_full_run(self):
         try:
             import PIL  # noqa: F401
@@ -102,6 +131,14 @@ class TestPlotMissrateContext(unittest.TestCase):
             pm.plot_results_dir(d, out, "test model")
             self.assertTrue(os.path.exists(out))
             self.assertGreater(os.path.getsize(out), 1000)
+            # meta.json sidecar is picked up automatically
+            with open(os.path.join(d, "meta.json"), "w") as f:
+                json.dump({"engine_name": "FLARE 0.7.11", "engine_commit": "bf94837e48ac",
+                           "gpu_type": "GB10", "driver": "620.73.04", "cuda": "13.0"}, f)
+            out2 = os.path.join(d, "missrate-meta.png")
+            pm.plot_results_dir(d, out2, "test model")
+            self.assertTrue(os.path.exists(out2))
+            self.assertGreater(os.path.getsize(out2), 1000)
 
 
 if __name__ == "__main__":

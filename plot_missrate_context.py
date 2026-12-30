@@ -6,10 +6,19 @@ Inputs are needle result JSONs from the suite (single-arm `*.json` with an
 base-2 log scale over context length. Empty-content arms (no scored answer)
 are plotted at 100% missed and flagged in the footer.
 
+Every panel carries provenance: engine name, source, release commit hash;
+serving GPU type and VRAM size; driver version; CUDA / ROCm / oneAPI version.
+These come from CLI flags (or --meta-json / results_dir/meta.json). Missing
+fields render as "not recorded" so a gap in provenance is visible.
+
 Usage:
   python3 plot_missrate_context.py \
     --series "Qwen3.8-27B TP2 MTP=/path/qwen38-*.json" \
-    --series "Qwen4-35B-A3B RadixArk TP2=/path/qwen4-*.json" \
+    --engine-name "vLLM 0.36.0rc1.dev715" \
+    --engine-source "https://github.com/vllm-project/vllm" \
+    --engine-commit "478fca96c" \
+    --gpu-type "NVIDIA GB10" --vram "100805 MiB unified" \
+    --driver "620.73.04" --cuda "13.0" \
     --out missrate.png
 """
 import argparse
@@ -36,6 +45,64 @@ COLORS = {
     "max": (148, 103, 189),
 }
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
+META_FIELDS = ("engine_name", "engine_source", "engine_commit",
+               "gpu_type", "gpu_vram", "driver", "cuda", "rocm", "oneapi")
+
+
+def _meta_get(meta, key):
+    """Flat metadata key with common aliases; None -> 'not recorded'."""
+    val = None
+    if isinstance(meta, dict):
+        val = meta.get(key)
+        if val is None and key == "gpu_vram":
+            val = meta.get("vram")
+        if val is None and key == "engine_commit":
+            val = (meta.get("engine") or {}).get("commit") if isinstance(meta.get("engine"), dict) else None
+        if val is None and key == "engine_name" and isinstance(meta.get("engine"), dict):
+            val = meta["engine"].get("name")
+        if val is None and key == "engine_source" and isinstance(meta.get("engine"), dict):
+            val = meta["engine"].get("source")
+        if val is None and key == "engine_commit" and isinstance(meta.get("engine"), dict):
+            val = meta["engine"].get("commit")
+    return str(val).strip() if val not in (None, "") else "not recorded"
+
+
+def meta_lines(meta):
+    """Return the two provenance lines drawn on every plot panel.
+
+    Line 1: engine name, source, release commit hash.
+    Line 2: serving GPU type, VRAM size, driver version, CUDA/ROCm/oneAPI version.
+    Missing fields are explicitly 'not recorded' (never silently omitted).
+    """
+    meta = meta or {}
+    engine = (f"Engine: {_meta_get(meta, 'engine_name')} · "
+              f"source: {_meta_get(meta, 'engine_source')} · "
+              f"release commit: {_meta_get(meta, 'engine_commit')}")
+    runtimes = []
+    for key, label in (("cuda", "CUDA"), ("rocm", "ROCm"), ("oneapi", "oneAPI")):
+        v = _meta_get(meta, key)
+        if v != "not recorded":
+            runtimes.append(f"{label} {v}")
+    runtime_txt = " / ".join(runtimes) if runtimes else "CUDA/ROCm/oneAPI: not recorded"
+    host = (f"Serving: {_meta_get(meta, 'gpu_type')} · "
+            f"VRAM: {_meta_get(meta, 'gpu_vram')} · "
+            f"driver: {_meta_get(meta, 'driver')} · {runtime_txt}")
+    return [engine, host]
+
+
+def _wrap_text(draw, text, font, max_width):
+    """Greedy word wrap for a PIL draw object."""
+    lines, cur = [], ""
+    for word in text.split(" "):
+        cand = (cur + " " + word).strip()
+        if cur and draw.textlength(cand, font=font) > max_width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = cand
+    if cur:
+        lines.append(cur)
+    return lines
 
 
 def _miss_pct(recall, expected):
@@ -179,7 +246,8 @@ def _font(name, size):
         return __import__("PIL.ImageFont", fromlist=["ImageFont"]).load_default(size)
 
 
-def _draw_panel(img, offset_x, offset_y, width, height, title, series, corpora=None):
+def _draw_panel(img, offset_x, offset_y, width, height, title, series,
+                corpora=None, meta=None):
     from PIL import ImageDraw
     draw = ImageDraw.Draw(img)
     bg = (255, 255, 255)
@@ -190,9 +258,23 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series, corpora=N
     f_tick = _font("DejaVuSans.ttf", 16)
     f_small = _font("DejaVuSans.ttf", 14)
     f_corpus = _font("DejaVuSans.ttf", 12)
-    ml, mr, mt, mb = 105, 45, 95, 160
+    f_meta = _font("DejaVuSans.ttf", 13)
+    ml, mr, mb = 105, 45, 160
     x0 = offset_x + ml
     x1 = offset_x + width - mr
+
+    # Provenance header: engine name/source/release commit; serving GPU,
+    # VRAM, driver, CUDA/ROCm/oneAPI version. Missing fields say "not recorded".
+    meta_wrapped = []
+    for line in meta_lines(meta):
+        meta_wrapped.extend(_wrap_text(draw, line, f_meta, x1 - x0))
+    draw.text((offset_x + width / 2, offset_y + 24), title,
+              font=f_title, fill=fg, anchor="mm")
+    meta_y = offset_y + 46
+    for k, line in enumerate(meta_wrapped):
+        draw.text((x0, meta_y + k * 17), line, font=f_meta, fill=(55, 55, 55))
+
+    mt = 46 + 17 * len(meta_wrapped) + 28
     y_top = offset_y + mt
     y_bot = offset_y + height - mb
 
@@ -226,9 +308,7 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series, corpora=N
             draw.polygon([(x, y - r), (x + r, y + r), (x - r, y + r)],
                          fill=color, outline=bg)
 
-    draw.text((offset_x + width / 2, offset_y + 45), title,
-              font=f_title, fill=fg, anchor="mm")
-    draw.text((x0, offset_y + 64), "Missed needles (%)", font=f_axis, fill=fg)
+    draw.text((x0, y_top - 25), "Missed needles (%)", font=f_axis, fill=fg)
     draw.text(((x0 + x1) / 2, y_bot + 52),
               "Context length (K tokens, base-2 log scale)", font=f_axis, fill=fg, anchor="mm")
 
@@ -326,7 +406,7 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series, corpora=N
             cy += 17
 
 
-def render_png(datasets, out_path):
+def render_png(datasets, out_path, meta=None):
     from PIL import Image
     panels = len(datasets)
     pw, ph = 1200, 920
@@ -334,7 +414,8 @@ def render_png(datasets, out_path):
     for i, item in enumerate(datasets):
         title, series = item[0], item[1]
         corpora = item[2] if len(item) > 2 else []
-        _draw_panel(img, i * pw, 0, pw, ph, title, series, corpora)
+        panel_meta = item[3] if len(item) > 3 else meta
+        _draw_panel(img, i * pw, 0, pw, ph, title, series, corpora, panel_meta)
     draw = __import__("PIL.ImageDraw", fromlist=["ImageDraw"]).Draw(img)
     f_note = _font("DejaVuSans.ttf", 15)
     draw.text((20, ph + 18),
@@ -345,12 +426,32 @@ def render_png(datasets, out_path):
     img.save(out_path)
 
 
-def plot_results_dir(results_dir, out_path, title):
-    """Collect result JSONs in a completed run directory and write one PNG."""
+def _load_results_meta(results_dir):
+    """Optional results_dir/meta.json provenance file (engine/host fields)."""
+    p = os.path.join(results_dir, "meta.json")
+    if os.path.exists(p):
+        try:
+            with open(p, encoding="utf-8") as fh:
+                d = json.load(fh)
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+    return None
+
+
+def plot_results_dir(results_dir, out_path, title, meta=None):
+    """Collect result JSONs in a completed run directory and write one PNG.
+
+    meta: provenance dict (engine_name/engine_source/engine_commit/gpu_type/
+    gpu_vram/driver/cuda/rocm/oneapi). If None, results_dir/meta.json is read
+    when present; otherwise every field renders as 'not recorded'.
+    """
     pattern = os.path.join(results_dir, "*.json")
     series = collect_series(pattern)
     corpora = collect_corpora(pattern)
-    render_png([(title, series, corpora)], out_path)
+    if meta is None:
+        meta = _load_results_meta(results_dir) or {}
+    render_png([(title, series, corpora, meta)], out_path)
     return out_path
 
 
@@ -359,14 +460,38 @@ def main():
     ap.add_argument("--series", action="append", required=True,
                     help="TITLE::GLOB (repeatable; one panel per --series)")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--meta-json", default=None,
+                    help="JSON file with engine/host provenance fields")
+    ap.add_argument("--engine-name", default=None)
+    ap.add_argument("--engine-source", default=None)
+    ap.add_argument("--engine-commit", default=None)
+    ap.add_argument("--gpu-type", default=None)
+    ap.add_argument("--vram", "--gpu-vram", dest="gpu_vram", default=None)
+    ap.add_argument("--driver", default=None)
+    ap.add_argument("--cuda", default=None)
+    ap.add_argument("--rocm", default=None)
+    ap.add_argument("--oneapi", default=None)
     args = ap.parse_args()
+    meta = {}
+    if args.meta_json:
+        try:
+            with open(args.meta_json, encoding="utf-8") as fh:
+                d = json.load(fh)
+            if isinstance(d, dict):
+                meta.update(d)
+        except Exception as e:
+            raise SystemExit(f"FATAL: cannot read --meta-json {args.meta_json}: {e}")
+    for k in META_FIELDS:
+        v = getattr(args, k if k != "gpu_vram" else "gpu_vram", None)
+        if v is not None:
+            meta[k] = v
     datasets = []
     for spec in args.series:
         if "::" not in spec:
             raise SystemExit(f"FATAL: --series must be TITLE::GLOB, got {spec!r}")
         title, pattern = spec.split("::", 1)
-        datasets.append((title, collect_series(pattern), collect_corpora(pattern)))
-    render_png(datasets, args.out)
+        datasets.append((title, collect_series(pattern), collect_corpora(pattern), meta))
+    render_png(datasets, args.out, meta=meta)
     print(f"wrote {args.out}")
 
 

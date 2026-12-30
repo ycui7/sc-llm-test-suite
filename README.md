@@ -111,7 +111,10 @@ passes (`VERIFIED`) — any FAIL means the deployment is NOT verified.
   `--base-url`); benchmark the raw engine endpoint only when the raw numbers
   are what's under test.
 - Probes run at `max_tokens=32768` (4K hard floor): reasoning models burn the
-  budget in thinking and return empty content on tiny caps.
+  budget in thinking and return empty content on tiny caps. Exception:
+  `test_needles_v2.py` sends **no** `max_tokens` at all — the engine/model
+  decides the upper limit (owner directive 2026-12-30; requester-side caps
+  caused false `finish=length` / empty-content failures).
 - API keys live in chmod-600 files (`~/.config/qc/apikey`), never in scripts;
   pass `--api-key "$(cat ~/.config/qc/apikey)"`.
 - Needles are random-unique (unique word + unique number, no shared words,

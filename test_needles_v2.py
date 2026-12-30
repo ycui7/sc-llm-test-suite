@@ -6,10 +6,11 @@ It carries four jobs in one pass:
      context, `The secret codeword for <word> is the number <number>.` haystack
      sentence, `<word>: <number>` grader contract, strict grading (ABSENT / WRONG-VALUE /
      FABRICATED / DUPLICATE) by needle class and document decile;
-  2. long-context validation -- preflight refuses prompt+budget > served ctx
-     (PRECHECK_CTX_FIT); every arm records the engine-measured prompt_tokens
-     against ctx, so the summary's long_context block proves the long context
-     was actually served and accepted;
+  2. long-context validation -- preflight refuses a prompt + safety margin
+     that exceeds served ctx (PRECHECK_CTX_FIT); no output token limit is set
+     (the engine/model decides the upper limit). Every arm records the
+     engine-measured prompt_tokens against ctx, so the summary's long_context
+     block proves the long context was actually served and accepted;
   3. engine speed benchmark -- every arm is a timed streaming request; pp_tps =
      prompt_tokens/ttft and tg_tps = completion_tokens/(total-ttft) with raw
      timers, and the multi-arm summary prints mean/spread across arms;
@@ -118,8 +119,8 @@ CORPORA_DIR = os.path.join(HERE, "corpora")
 # Exit codes: 0 PASS, 1 FAIL, 3 REQUEST_FAILED, 4 EMPTY_CONTENT,
 #             5 PARTIAL_TRUNCATED (graded partial), 6 TOKEN_ACCOUNTING_MISMATCH,
 #             7 LANE_BUSY_TIMEOUT, 8 STREAM_STALL, 9 GRADER_STREAM_MISMATCH,
-#             10 PRECHECK (instrument guard refused to run: calibration drift,
-#                ctx fit, or thinking-budget floor -- fired BEFORE any send).
+#             10 PRECHECK (instrument guard refused to run: calibration drift
+#                or ctx fit -- fired BEFORE any send).
 # ---------------------------------------------------------------------------
 NAMED_TESTS = {
     "common-word-needle-retrieval": {
@@ -219,81 +220,60 @@ TARGET_PROMPT_TOL_FRAC = 0.005   # calibration must land within 0.5% of target
 TOKEN_ACCOUNTING_TOL = 0.20   # |parsed - usage.completion_tokens| / completion
 
 # ---------------------------------------------------------------------------
-# PRE-FLIGHT INSTRUMENT GUARDS (owner rules, encoded 2026-12-18)
+# PRE-FLIGHT INSTRUMENT GUARDS (owner rules, encoded 2026-12-18; revised
+# 2026-12-30: the script sends NO output token limit -- the engine/model
+# decides the upper limit, so requester-side max_tokens no longer causes
+# finish=length/EMPTY_CONTENT false failures).
 # The live codeword battery produced three empty-content arms because the
 # prompt was built at 369,385 tokens (the verified arms for this corpus build
-# prompt_tokens=264,687) with only 81,920 tokens of answer budget left at a
-# served context of 524,288 -- thinking consumed the WHOLE budget in every
-# arm (reasoning 192k-228k chars, finish=length, zero content). That is an
-# INSTRUMENT failure: the run must abort with a named verdict BEFORE any send,
-# never quietly measure a different prompt than every prior arm and then
-# self-answer FAIL three times.
-#   * PROBE_MIN_ANSWER_TOKENS: generic floor -- with thinking on, an arm needs
-#     at least this much completion room or its answer does not exist.
+# prompt_tokens=264,687). That is an INSTRUMENT failure: the run must abort
+# with a named verdict BEFORE any send, never quietly measure a different
+# prompt than every prior arm and then self-answer FAIL three times.
 #   * CALIBRATION_PINS: per named test, the prompt_tokens the verified arms
-#     reproduce and the completion budget they used. Drift beyond tol_frac (or
-#     a budget meaningfully below the known-good one) aborts with a named
-#     PRECHECK_* verdict; --allow-calibration-drift is the explicit diagnostic
-#     escape (never for qualification) and does NOT bypass the generic floors.
-PROBE_MIN_ANSWER_TOKENS = 32_768
+#     reproduce. Drift beyond tol_frac aborts with a named
+#     PRECHECK_CALIBRATION_DRIFT verdict; --allow-calibration-drift is the
+#     explicit diagnostic escape (never for qualification).
+#   * PRECHECK_CTX_FIT: the prompt itself cannot exceed the served context.
+#     There is no output-budget floor and no --max-tokens request cap.
+# ---------------------------------------------------------------------------
 CALIBRATION_PINS = {
     "codeword-needle-retrieval": {
         "prompt_tokens": 264_687,        # reproduced by every verified arm
         "tol_frac": 0.01,                # >1% drift => abort, do not measure
-        "min_completion_budget": 258_607,  # known-good budget at prompt 264,687
     },
 }
 # Prompt-length targets are calibrated per live tokenizer, so a named length
-# test needs pinned prompt tokens (1% window) and a density-scaled thinking
-# budget: per-line-allow 128 -> n * 128 tokens (1024 needles at 128K = 131,072;
-# 1536 at 192K = 196,608; 2048 at 256K = 262,144; 3072 at 384K = 393,216).
+# test needs pinned prompt tokens (1% window). Output is unconstrained by the
+# requester: the engine decides, up to its served context.
 for _label, _name, _file, _sha, _target in LENGTH_LADDER:
-    _n = _target * LENGTH_NEEDLES_PER_128K // 128_000
     CALIBRATION_PINS[_name] = {
         "prompt_tokens": _target,
         "tol_frac": 0.01,
-        "min_completion_budget": _n * 128,
     }
 
-def completion_budget(n_needles, per_line_allow, prompt_tokens, ctx,
-                      out_margin=1024, max_tokens=0,
-                      floor=PROBE_MIN_ANSWER_TOKENS):
-    """Reserve answer budget: max(n * per-line-allow, thinking floor), ctx-capped.
 
-    The floor keeps very short quick tests (8K/16K: 64/128 needles) from being
-    refused by preflight_guard's generic thinking-budget floor.
-    """
-    room = int(ctx - prompt_tokens - out_margin)
-    budget = min(max(n_needles * per_line_allow, floor), room)
-    if max_tokens > 0:
-        budget = min(max_tokens, budget)
-    return budget, room
-
-
-def preflight_guard(test_name, prompt_tokens, budget, ctx, out_margin=1024,
-                    min_answer_tokens=PROBE_MIN_ANSWER_TOKENS,
+def preflight_guard(test_name, prompt_tokens, ctx, out_margin=1024,
                     pins=CALIBRATION_PINS, enforce_calibration=True):
     """Decide BEFORE any send whether this arm can measure anything.
 
     Pure function (fixture-testable). Returns
-    {ok, verdict, reason, prompt_tokens, budget, ctx, ...}. Named verdicts:
+    {ok, verdict, reason, prompt_tokens, ctx, ...}. Named verdicts:
       PRECHECK_CALIBRATION_DRIFT -- pinned named test measured a prompt >1%
         off the prompt_tokens every verified arm reproduced.
-      PRECHECK_BUDGET_FLOOR      -- completion budget cannot hold a thinking
-        answer (pinned known-good budget, or the generic 32768 floor).
-      PRECHECK_CTX_FIT           -- prompt + budget exceeds the served context.
-    Generic floors fire for EVERY run (ad-hoc corpora included); the pinned
-    checks fire only for registered named tests and are skippable solely via
+      PRECHECK_CTX_FIT           -- prompt + safety margin exceeds served ctx.
+    No output token limit is set or checked: the requester must not cap
+    generation (owner directive 2026-12-30; small requester-side budgets
+    produced false finish=length/empty-content failures). The pinned checks
+    fire only for registered named tests and are skippable solely via
     enforce_calibration=False (the --allow-calibration-drift diagnostic).
     """
-    checks = {"test": test_name, "prompt_tokens": prompt_tokens, "budget": budget,
+    checks = {"test": test_name, "prompt_tokens": prompt_tokens,
               "ctx": ctx, "out_margin": out_margin, "pin": None}
     pin = pins.get(test_name) if test_name else None
     if pin and enforce_calibration:
         target = pin["prompt_tokens"]
         drift = abs(prompt_tokens - target) / target
         checks["pin"] = {"prompt_tokens_target": target, "tol_frac": pin["tol_frac"],
-                         "min_completion_budget": pin["min_completion_budget"],
                          "drift_frac": round(drift, 6)}
         if drift > pin["tol_frac"]:
             return dict(checks, ok=False, verdict="PRECHECK_CALIBRATION_DRIFT",
@@ -306,29 +286,12 @@ def preflight_guard(test_name, prompt_tokens, budget, ctx, out_margin=1024,
                                 f"provenance and re-run, or pass --allow-calibration-drift "
                                 f"for an explicitly diagnostic run (never for "
                                 f"qualification)."))
-        min_ok_budget = pin["min_completion_budget"] * (1.0 - pin["tol_frac"])
-        if budget < min_ok_budget:
-            return dict(checks, ok=False, verdict="PRECHECK_BUDGET_FLOOR",
-                        reason=(f"completion budget {budget} < the pinned known-good "
-                                f"{pin['min_completion_budget']} (within {pin['tol_frac']:.0%}: "
-                                f"{min_ok_budget:.0f}) for prompt {target}. A thinking model "
-                                f"spends the whole answer budget on reasoning and returns "
-                                f"empty content (observed live 2026-12-17: reasoning "
-                                f"192k-228k chars, finish=length, zero content in all 3 "
-                                f"arms). Raise --per-line-allow so the arm gets the "
-                                f"known-good room."))
-    # generic floors: always enforced, no flag bypasses them
-    if prompt_tokens + budget > ctx:
+    if prompt_tokens + out_margin > ctx:
         return dict(checks, ok=False, verdict="PRECHECK_CTX_FIT",
-                    reason=(f"prompt_tokens={prompt_tokens} + completion budget {budget} "
-                            f"= {prompt_tokens + budget} exceeds the served context {ctx}; "
-                            f"never answer from a truncated prompt. Lower --body-chars."))
-    if budget < min_answer_tokens:
-        return dict(checks, ok=False, verdict="PRECHECK_BUDGET_FLOOR",
-                    reason=(f"completion budget {budget} < {min_answer_tokens}: with thinking "
-                            f"on, an arm has no room to finish a reasoning pass AND emit "
-                            f"content (standing owner rule: >= {min_answer_tokens} tokens). "
-                            f"Raise --per-line-allow or lower --body-chars."))
+                    reason=(f"prompt_tokens={prompt_tokens} + output safety margin "
+                            f"{out_margin} = {prompt_tokens + out_margin} exceeds the served "
+                            f"context {ctx}; never answer from a truncated prompt. "
+                            f"Lower --body-chars or raise --ctx."))
     return dict(checks, ok=True, verdict="PRECHECK_OK", reason="all pre-flight gates passed")
 
 
@@ -731,7 +694,7 @@ def run_arm(args, prompt, needles, budget, base, arm_i, n_arms):
                   f"UNKNOWN; timings will not be provable idle", flush=True)
 
     payload = build_chat_payload(args.model, messages, temperature=args.temperature,
-                                 max_tokens=budget, seed=args.seed,
+                                 max_tokens=None, seed=args.seed,
                                  stream=not args.no_stream)
     apply_think_fields(payload, args.thinking, getattr(args, "reasoning_effort", None))
 
@@ -815,14 +778,15 @@ def run_arm(args, prompt, needles, budget, base, arm_i, n_arms):
     persist_text(base, ans, reason, raw_doc)
     if not ans.strip():
         print(f"EMPTY_CONTENT {tag}: finish={finish} reasoning_chars={len(reason)} "
-              f"elapsed={el:.0f}s -- raise --max-tokens", flush=True)
+              f"elapsed={el:.0f}s (no requester max_tokens cap)", flush=True)
         return 4, {"arm": arm_i, "fatal": "empty_content"}
     truncated = finish == "length"
     if truncated:
-        print(f"PARTIAL_TRUNCATED {tag}: completion hit max_tokens={budget} "
+        print(f"PARTIAL_TRUNCATED {tag}: finish=length at engine context limit "
               f"(completion_tokens={usage.get('completion_tokens')}, "
-              f"reasoning_chars={len(reason)}); grading observed content "
-              f"(partial unique-hit recall, verdict FAIL if incomplete)", flush=True)
+              f"reasoning_chars={len(reason)}; no requester max_tokens cap); "
+              f"grading observed content (partial unique-hit recall, verdict FAIL if incomplete)",
+              flush=True)
 
     # ---- token accounting (generation VOLUME across both streams; NOT grading)
     try:
@@ -1242,18 +1206,16 @@ def run_pretest_gate(args, prompt, needles, budget, est_full):
     print(f"PRETEST 32K: excerpt prompt_tokens={ex_tok} needles={len(ex_needles)} "
           f"({ex_receipt.get('prompt_tokens')} tok, cut={ex_receipt.get('cut_chars')} chars; "
           f"excerpt of the main haystack) source={source}", flush=True)
-    # pretest budget: answer lines + thinking head-room, ctx-capped (no ctx risk at 32K)
+    # No output token limit is sent: the engine/model decides the upper limit.
     ptok = ex_tok if isinstance(ex_tok, int) else ex_tok
     room = int(args.ctx - ptok - args.out_margin)
-    ex_budget = max(32768, len(ex_needles) * args.per_line_allow)
-    ex_budget = min(ex_budget, room)
-    if args.max_tokens > 0:
-        ex_budget = min(ex_budget, args.max_tokens)
-    if ex_budget < 32768:
-        print(f"PRETEST-FATAL: excerpt budget {ex_budget} < 32768 thinking floor", flush=True)
+    if room <= 0:
+        print(f"PRETEST-FATAL: excerpt prompt {ptok} + margin {args.out_margin} "
+              f"exceeds ctx {args.ctx}", flush=True)
         return 2
-    print(f"PRETEST 32K: completion_budget={ex_budget} ctx={args.ctx} "
-          f"levels={pretest_level_sequence(levels)}", flush=True)
+    ex_budget = room   # only the remaining context room; never sent as max_tokens
+    print(f"PRETEST 32K: ctx_room={ex_budget} ctx={args.ctx} "
+          f"output_limit=unset levels={pretest_level_sequence(levels)}", flush=True)
 
     seq = pretest_level_sequence(levels)
     pretest_rows, pretest_records = [], []
@@ -1503,17 +1465,14 @@ def main():
                     help="timed arms to run of the same corpus (the named sets operate at 3; "
                          "with N>1 artifacts get a .arm<i> suffix and a summary with mean and "
                          "spread of pp/tg is printed and saved)")
-    ap.add_argument("--max-tokens", type=int, default=0,
-                    help="0 = use the legacy reservation min(n*per-line-allow, ctx-prompt-margin)")
     ap.add_argument("--ctx", type=int, default=1_048_576, help="served context window")
     ap.add_argument("--per-line-allow", type=int, default=40,
-                    help="tokens reserved per needle line (test_needles.PER_LINE_ALLOW)")
+                    help="deprecated no-op: output token limit is never set; the engine/model decides")
     ap.add_argument("--allow-calibration-drift", action="store_true",
-                    help="DIAGNOSTIC ONLY: skip the pinned calibration checks "
-                         "(prompt_tokens must reproduce the verified arms' value within "
-                         "1%%, and the budget the known-good completion room). The generic "
-                         "floors (ctx fit, >=32768 thinking-answer budget) stay enforced "
-                         "either way. Never use for qualification.")
+                    help="DIAGNOSTIC ONLY: skip the pinned calibration check "
+                         "(prompt_tokens must reproduce the verified arms' value within 1%%). "
+                         "The context-fit guard stays enforced either way. Never use for "
+                         "qualification.")
     ap.add_argument("--out-margin", type=int, default=1024, help="safety margin under ctx")
     ap.add_argument("--dry-run", action="store_true",
                     help="build + tokenize only; report prompt size, no generation")
@@ -1719,19 +1678,17 @@ def main():
         if args.dry_run:
             sys.exit(0)
 
-    # Same output reservation as the legacy harness: min(n * PER_LINE_ALLOW, ctx - prompt - margin).
+    # No requester-side output limit: the engine/model decides the upper limit.
+    # We only compute the remaining context room for pre-flight ctx-fit and
+    # reporting; it is NOT sent as max_tokens (owner directive 2026-12-30).
     est = count_tokens(args.base_url, args.model, prompt, api_key=args.api_key)
-    budget, room = completion_budget(
-        len(needles), args.per_line_allow, est, args.ctx,
-        out_margin=args.out_margin, max_tokens=args.max_tokens)
-    print(f"prompt_tokens={est} (legacy arm measured 491,946) completion_budget={budget} "
-          f"ctx={args.ctx} room={room}", flush=True)
+    room = int(args.ctx - est - args.out_margin)
+    print(f"prompt_tokens={est} (legacy arm measured 491,946) output_limit=unset "
+          f"ctx={args.ctx} ctx_room={room}", flush=True)
     # ---- PRE-FLIGHT GUARD (owner rule 2026-12-18): named verdict, aborts with
     # exit 10 BEFORE any send when the arm cannot measure anything -- pinned
-    # calibration drift, ctx fit, or the thinking-answer budget floor. The
-    # 2026-12-17 live battery should have died HERE instead of producing three
-    # empty-content arms off a 369,385-token prompt with an 81,920 budget.
-    guard = preflight_guard(args.test, est, budget, args.ctx,
+    # calibration drift or the prompt exceeding served context.
+    guard = preflight_guard(args.test, est, args.ctx,
                             out_margin=args.out_margin,
                             enforce_calibration=not args.allow_calibration_drift)
     if target_prompt_tokens:
@@ -1739,7 +1696,7 @@ def main():
         guard["target_tol_frac"] = TARGET_PROMPT_TOL_FRAC
         guard["calibrated_body_chars"] = body_chars
     if args.allow_calibration_drift and args.test in CALIBRATION_PINS:
-        strict = preflight_guard(args.test, est, budget, args.ctx,
+        strict = preflight_guard(args.test, est, args.ctx,
                                  out_margin=args.out_margin)
         if not strict["ok"]:
             print(f"WARN: --allow-calibration-drift is ACTIVE: the pinned check "
@@ -1767,11 +1724,11 @@ def main():
     args.precheck = guard
 
     if args.pretest:
-        sys.exit(run_pretest_gate(args, prompt, needles, budget, est))
+        sys.exit(run_pretest_gate(args, prompt, needles, room, est))
     if args.effort_sweep:
-        sys.exit(run_effort_sweep(args, prompt, needles, budget))
+        sys.exit(run_effort_sweep(args, prompt, needles, room))
     if args.concurrency > 1:
-        sys.exit(run_concurrent_batch(args, prompt, needles, budget))
+        sys.exit(run_concurrent_batch(args, prompt, needles, room))
 
     records = []
     first_nonzero = 0
@@ -1786,7 +1743,7 @@ def main():
             # miss, so every timed arm is a genuine cold prefill (12-19 ruling).
             arm_prompt = f"[arm-{i}-nonce {uuid.uuid4().hex}] " + prompt
             print(f"  (arm {i}: prompt nonce prepended, cache invalidation ON)", flush=True)
-        code, rec = run_arm(args, arm_prompt, needles, budget, base, i, args.repeats)
+        code, rec = run_arm(args, arm_prompt, needles, room, base, i, args.repeats)
         records.append(rec)
         if code != 0 and first_nonzero == 0:
             first_nonzero = code

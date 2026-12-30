@@ -421,3 +421,42 @@ Owner directive: add 8K and 16K needle tests for tiny models; tiny models otherw
 * `run_needle_quick.py`: default lengths now `8k,16k,32k,64k`; docs/validation/AGENTS updated.
 * `plot_missrate_context.py`: x-axis fixed **8K–384K** (ticks 8K,16K,32K,64K,128K,192K,256K,384K); `CTX_RE` and `N_EXPECT` include 8K/16K; missing points remain NA at 100%. Existing plots regenerated with `*_axis8-384.png` names (new filenames avoid client cache).
 * Tests: 165/165 OK (`python3 -m unittest discover tests -q`).
+
+## 2026-12-30 — needle harness: no requester-side output token limit
+
+Owner directive: the script must not set an output token limit; let the model
+decide the upper limit; requester-side limits caused false failures.
+
+* `qc_common.build_chat_payload(max_tokens=None)` omits `max_tokens` entirely.
+* `test_needles_v2.run_arm()` sends `max_tokens=None` (no cap) for needle arms
+  and the 32K pretest arms; `--max-tokens` option removed. `--per-line-allow`
+  kept as a deprecated no-op so existing runners/commands still parse.
+* `preflight_guard()` keeps calibration-drift and prompt ctx-fit (`prompt +
+  out_margin <= ctx`) gates; removed the output-budget floor and
+  `PRECHECK_BUDGET_FLOOR`. `CALIBRATION_PINS` no longer pins a completion
+  budget. `finish=length` now reports "engine context limit (no requester
+  max_tokens cap)".
+* Tests updated (preflight, payload wire: `max_tokens` absent; full suite
+  166/166 OK).
+
+## 2026-12-30 — plot provenance: engine + serving host metadata
+
+Owner directive: add engine name, source, release commit hash; serving machine
+GPU type, VRAM size, driver version, CUDA/ROCm/oneAPI version.
+
+* `plot_missrate_context.py`: every panel draws two provenance lines under the
+  title — `Engine: … · source: … · release commit: …` and `Serving: GPU ·
+  VRAM · driver · CUDA/ROCm/oneAPI`. Missing fields render explicitly as
+  `not recorded`.
+* Inputs: CLI flags `--engine-name/--engine-source/--engine-commit/--gpu-type/
+  --vram/--driver/--cuda/--rocm/--oneapi`, `--meta-json`, or a
+  `results_dir/meta.json` sidecar; `plot_results_dir(..., meta=...)` and
+  `render_png(..., meta=...)` accept the dict directly.
+* Existing plots regenerated as `results/needle_missrate_*_axis8-384-trace.png`
+  with verified metadata: vLLM `0.36.0rc1.dev715` commit `478fca96c` (source
+  `github.com/vllm-project/vllm`) on GB10 100805 MiB unified / driver 620.73.04
+  / CUDA 13.0 (UMD 13.5); FLARE `0.7.11` commit `bf94837e48ac` (source
+  `github.com/NVIDIA/hyperflare-inference`) on RTX PRO 6000 Blackwell Max-Q
+  97887 MiB / driver 620.73.04 / CUDA 13.5.
+* Tests: `tests/test_plot_missrate_context.py` provenance/sidecar tests; full
+  suite 166/166 OK.

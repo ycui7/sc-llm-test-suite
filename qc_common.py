@@ -174,8 +174,9 @@ def build_chat_payload(model, messages, temperature, max_tokens, seed=None,
                          "silently defaulted temperature invalidates every "
                          "operating-condition claim)")
     payload = {"model": model, "messages": messages,
-               "temperature": temperature, "max_tokens": max_tokens,
-               "stream": stream}
+               "temperature": temperature, "stream": stream}
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
     if seed is not None:
         payload["seed"] = seed
     if tools is not None:

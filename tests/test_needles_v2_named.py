@@ -80,7 +80,7 @@ class TestNamedRegistry(unittest.TestCase):
             self.assertEqual(v2.CALIBRATION_PINS[name]["prompt_tokens"], target)
             expected_n = target * v2.LENGTH_NEEDLES_PER_128K // 128_000
             self.assertEqual(t["expected_needles"], expected_n)
-            self.assertEqual(v2.CALIBRATION_PINS[name]["min_completion_budget"], expected_n * 128)
+            self.assertNotIn("min_completion_budget", v2.CALIBRATION_PINS[name])
             seens.append(file)
         self.assertEqual(len(set(seens)), 4)
         for label, f in zip(labels, seens):
@@ -154,14 +154,17 @@ class TestNamedRegistry(unittest.TestCase):
                          sorted(["quick-needle-8k", "quick-needle-16k",
                                  "quick-needle-32k", "quick-needle-64k"]))
 
-    def test_short_quick_budget_uses_thinking_floor(self):
-        b, room = v2.completion_budget(64, 128, 8000, 131072)
-        self.assertEqual(b, 32768)
-        self.assertEqual(room, 122048)
-        b16, _ = v2.completion_budget(128, 128, 16000, 131072)
-        self.assertEqual(b16, 32768)
-        b64, _ = v2.completion_budget(512, 128, 64000, 131072)
-        self.assertEqual(b64, 65536)
+    def test_short_quick_preflight_has_no_output_limit(self):
+        # Owner directive 2026-12-30: no requester max_tokens, no output
+        # budget floor. 8K/16K must preflight OK even with tiny ctx room.
+        self.assertTrue(v2.preflight_guard(None, 8000, 131072)["ok"])
+        self.assertTrue(v2.preflight_guard(None, 16000, 131072)["ok"])
+        self.assertTrue(v2.preflight_guard("quick-needle-8k", 8000, 65536)["ok"])
+        self.assertTrue(v2.preflight_guard("quick-needle-16k", 16000, 65536)["ok"])
+        self.assertTrue(v2.preflight_guard("quick-needle-8k", 8000, 32768)["ok"])
+        # Only ctx fit (prompt + safety margin) can refuse:
+        self.assertEqual(v2.preflight_guard(None, 32768, 32768)["verdict"],
+                         "PRECHECK_CTX_FIT")
 
 
 class TestCorpusShape(unittest.TestCase):
@@ -399,10 +402,13 @@ class TestEndToEndAgainstFakeEndpoint(unittest.TestCase):
 
 
 class TestPreflight(unittest.TestCase):
-    """Bug 2 (2026-12-18): the live codeword battery built prompt_tokens=369,385
-    (verified arms: 264,687) with completion_budget=81,920 at ctx 524,288 and
-    ran three empty-content arms to completion. The guard must abort BEFORE any
-    send with a named instrument verdict."""
+    """Bug 2 (2026-12-18; revised 2026-12-30): the live codeword battery built
+    prompt_tokens=369,385 (verified arms: 264,687) and ran three empty-content
+    arms. The guard still aborts BEFORE any send on calibration drift or a
+    prompt that cannot fit the served context. The requester no longer sends
+    or enforces any output token budget/max_tokens (owner directive 2026-12-30:
+    let the model decide the upper limit; requester caps caused false
+    finish=length / EMPTY_CONTENT failures)."""
 
     CODEWORD = "codeword-needle-retrieval"
 
@@ -425,57 +431,52 @@ class TestPreflight(unittest.TestCase):
 
     # ---- pure function ----
     def test_today_live_failure_aborts_as_calibration_drift(self):
-        g = v2.preflight_guard(self.CODEWORD, 369_385, 81_920, 524_288)
+        g = v2.preflight_guard(self.CODEWORD, 369_385, 524_288)
         self.assertFalse(g["ok"])
         self.assertEqual(g["verdict"], "PRECHECK_CALIBRATION_DRIFT")
         self.assertIn("264687", g["reason"])
         self.assertGreater(g["pin"]["drift_frac"], 0.01)
 
     def test_known_good_config_passes(self):
-        # prompt reproduces the pin; budget saturates ctx room at margin 1024:
-        # 524288 - 264687 - 1024 = 258577 >= 258607*0.99
-        g = v2.preflight_guard(self.CODEWORD, 264_687, 258_577, 524_288)
+        g = v2.preflight_guard(self.CODEWORD, 264_687, 524_288)
         self.assertTrue(g["ok"], g["reason"])
         self.assertEqual(g["verdict"], "PRECHECK_OK")
 
     def test_calibration_boundary_is_strictly_one_percent(self):
-        # budgets sized to each prompt's ctx room (ctx 524288, margin 1024),
-        # exactly how the runner computes them
-        inside = v2.preflight_guard(self.CODEWORD, 267_000, 256_264, 524_288)  # +0.87%
+        inside = v2.preflight_guard(self.CODEWORD, 267_000, 524_288)  # +0.87%
         self.assertTrue(inside["ok"], inside["reason"])
-        outside = v2.preflight_guard(self.CODEWORD, 267_500, 255_764, 524_288)  # +1.06%
+        outside = v2.preflight_guard(self.CODEWORD, 267_500, 524_288)  # +1.06%
         self.assertEqual(outside["verdict"], "PRECHECK_CALIBRATION_DRIFT")
 
-    def test_pinned_budget_below_known_good_aborts(self):
-        g = v2.preflight_guard(self.CODEWORD, 264_687, 81_920, 524_288)
-        self.assertEqual(g["verdict"], "PRECHECK_BUDGET_FLOOR")
-        self.assertIn("258607", g["reason"])
-
-    def test_generic_budget_floor_applies_to_unpinned_runs(self):
-        # ad-hoc corpus (test_name None): pin skipped, >=32768 floor enforced
-        g = v2.preflight_guard(None, 100_000, 30_000, 1_048_576)
-        self.assertEqual(g["verdict"], "PRECHECK_BUDGET_FLOOR")
-        self.assertIn("32768", g["reason"])
-        self.assertIsNone(g["pin"])
-        self.assertTrue(v2.preflight_guard(None, 100_000, 32_768, 1_048_576)["ok"])
+    def test_no_output_budget_floor_on_unpinned_or_pinned_runs(self):
+        # Owner directive 2026-12-30: no requester max_tokens / budget floor.
+        # A short 8K prompt on a 32K-context tiny model must pass preflight.
+        for name, ptok, ctx in ((None, 8000, 32768), (None, 100_000, 1_048_576),
+                                (self.CODEWORD, 264_687, 524_288),
+                                ("quick-needle-8k", 8000, 32768),
+                                ("quick-needle-16k", 16000, 65536)):
+            g = v2.preflight_guard(name, ptok, ctx)
+            self.assertTrue(g["ok"], (name, g["reason"]))
+            self.assertEqual(g["verdict"], "PRECHECK_OK")
 
     def test_ctx_fit_guard_is_generic(self):
-        g = v2.preflight_guard(None, 500_000, 40_000, 524_288)   # 540k > ctx
+        g = v2.preflight_guard(None, 524_000, 524_288)   # +1024 margin > ctx
         self.assertEqual(g["verdict"], "PRECHECK_CTX_FIT")
-        # pinned test too: ctx fit fires alongside (calibration in-band here)
-        g2 = v2.preflight_guard(self.CODEWORD, 500_000, 40_000, 524_288)
+        g2 = v2.preflight_guard(self.CODEWORD, 524_000, 524_288)
         self.assertEqual(g2["verdict"], "PRECHECK_CALIBRATION_DRIFT")  # drift gate first
-        g3 = v2.preflight_guard(self.CODEWORD, 500_000, 40_000, 524_288,
+        g3 = v2.preflight_guard(self.CODEWORD, 524_000, 524_288,
                                 enforce_calibration=False)
-        self.assertEqual(g3["verdict"], "PRECHECK_CTX_FIT")            # floor stays enforced
+        self.assertEqual(g3["verdict"], "PRECHECK_CTX_FIT")
+        # pinned codeword at known-good prompt passes ctx fit
+        self.assertTrue(v2.preflight_guard(self.CODEWORD, 264_687, 524_288)["ok"])
 
-    def test_drift_escape_keeps_generic_floors(self):
-        g = v2.preflight_guard(self.CODEWORD, 369_385, 81_920, 524_288,
+    def test_drift_escape_keeps_ctx_fit(self):
+        g = v2.preflight_guard(self.CODEWORD, 369_385, 524_288,
                                enforce_calibration=False)
         self.assertTrue(g["ok"], g["reason"])               # diagnostic pass-through
-        g2 = v2.preflight_guard(self.CODEWORD, 369_385, 1_000, 524_288,
+        g2 = v2.preflight_guard(self.CODEWORD, 524_000, 524_288,
                                 enforce_calibration=False)
-        self.assertEqual(g2["verdict"], "PRECHECK_BUDGET_FLOOR")  # never bypassed
+        self.assertEqual(g2["verdict"], "PRECHECK_CTX_FIT")  # never bypassed
 
     # ---- end to end against the fake endpoint ----
     def test_codeword_refuses_drifted_prompt_before_any_send(self):
