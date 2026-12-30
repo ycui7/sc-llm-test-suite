@@ -518,8 +518,7 @@ context** curve (`missrate.png` from `run_needle_length_ladder.py` via
   is THE qualification needle run: it writes `<out-dir>/missrate.png`, `ladder.json`,
   and per-rung JSON + log. Quick rungs (8K–64K) skip the pretest ramp; calibrated rungs
   (128K–384K) keep it.
-* `plot_needles_v2.py` stays for ad-hoc multi-arm debugging only — NOT a qualification
-  deliverable.
+* (`plot_needles_v2.py` was removed later the same day — see the REMOVED entry below.)
 * Fleet battery scripts (hyperflare-fleet/scripts/battery_*.sh) now invoke
   `run_needle_length_ladder.py` for the needle phase and deliver `ladder/missrate.png`.
 
