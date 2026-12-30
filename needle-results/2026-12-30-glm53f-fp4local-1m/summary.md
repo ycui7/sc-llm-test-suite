@@ -38,9 +38,16 @@
 
 - All 10 position deciles: 0 missed (0.0% miss rate); needle gate arms_total=1 arms_passed=1; finish=stop.
 - 32K warm: 256/256 strict, 0 absent.
-- Plot: `needles-v2-common-common.png`.
+- Plot: `ladder-replot/missrate.png` (8K–384K miss rate, replot from saved results; see below).
 
-![needle 384K common-word](needles-v2-common-common.png)
+## 8K–384K miss-rate plot (replot from saved results, no rerun)
+
+`ladder-replot/missrate.png` — regenerated with `run_needle_length_ladder.py --replot` from the saved glm53f rung JSONs
+(8K/16K/32K quick arms + 384K common-word arm). Points: 8K 0.00%, 16K 3.13%, 32K 1.56% (high/max), 384K 0.00% (default
+arm); 64K–256K are NA (no saved ladder rungs — the full ladder was not run for glm53f). Source JSONs + meta.json are in
+`ladder-replot/`. The old 4-panel `plot_needles_v2` PNG was removed from this directory.
+
+![needle miss rate 8K-384K](ladder-replot/missrate.png)
 
 ## Run history (why this is the only counted run)
 

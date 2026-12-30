@@ -1,0 +1,251 @@
+{
+  "suite": "needles-v2",
+  "test": "quick-needle-8k",
+  "ok": true,
+  "model": "glm53f-fp4local",
+  "base_url": "http://gx10-f9e3.tail689390.ts.net:8000/v1",
+  "temperature": 1.0,
+  "seed": 1234,
+  "thinking": "on",
+  "grading_stream": "content-only",
+  "precheck": {
+    "test": "quick-needle-8k",
+    "prompt_tokens": 8763,
+    "ctx": 500000,
+    "out_margin": 1024,
+    "pin": null,
+    "ok": true,
+    "verdict": "PRECHECK_OK",
+    "reason": "all pre-flight gates passed"
+  },
+  "jobs": {
+    "needle_gate": {
+      "arms_total": 1,
+      "arms_passed": 1,
+      "recalls": [
+        64
+      ],
+      "verdicts": [
+        "PASS"
+      ]
+    },
+    "long_context": {
+      "ctx": 500000,
+      "prompt_tokens": [
+        8775
+      ],
+      "max_prompt_tokens": 8775,
+      "pct_of_ctx": 1.8,
+      "accepted": true,
+      "finish_reasons": [
+        "stop"
+      ]
+    },
+    "speed": {
+      "pp_tps": {
+        "n": 1,
+        "mean": 1445.3,
+        "sd": 0.0,
+        "min": 1445.3,
+        "max": 1445.3
+      },
+      "tg_tps": {
+        "n": 1,
+        "mean": 37.01,
+        "sd": 0.0,
+        "min": 37.01,
+        "max": 37.01
+      }
+    },
+    "kv_cache": {
+      "warm_arms": 0,
+      "cold_arms": 1,
+      "arms": [
+        {
+          "arm": 0,
+          "prompt_tokens": 8775,
+          "cached_tokens": null,
+          "cached_fraction": null,
+          "warm": false,
+          "finish_reason": "stop",
+          "recall": 64,
+          "verdict": "PASS"
+        }
+      ]
+    }
+  },
+  "arm": {
+    "arm": 0,
+    "timing": {
+      "method": "stream",
+      "ttft_s": 6.071,
+      "total_s": 43.599,
+      "decode_s": 37.528,
+      "prompt_tokens": 8775,
+      "completion_tokens": 1389,
+      "reasoning_tokens": 783,
+      "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+      "cached_tokens": null,
+      "pp_tps": 1445.3,
+      "tg_tps": 37.01,
+      "pp_tps_uncached": null,
+      "lane_running_before": null,
+      "lane_running_after": null,
+      "timing_valid": null
+    },
+    "grade": {
+      "n_expected": 64,
+      "n_parsed": 64,
+      "strict_recall": 64,
+      "absent": [],
+      "wrong_value": [],
+      "fabricated": [],
+      "duplicates": 0,
+      "failures_by_class": {},
+      "failures_by_decile": {},
+      "verdict": "PASS",
+      "elapsed_s": 43.6,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 8775,
+        "total_tokens": 10164,
+        "completion_tokens": 1389,
+        "completion_tokens_details": {
+          "reasoning_tokens": 783
+        }
+      },
+      "temperature": 1.0,
+      "thinking": "on",
+      "idle_gate": "skipped",
+      "test": "quick-needle-8k",
+      "corpus": "corpus-3072-common-key-384k-s384.json",
+      "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+      "answer_sha256": "2058754dc77028c2b6786b1fe0a04bee0501dd50275596cff33df8aa0a81e0d6",
+      "reasoning_sha256": "f2d9d40f0feacfe772f01e608b6e6fe54e3ff1fd9b7d601f806b39b089427a1c",
+      "artifacts": {
+        "content": "/home/ycui/workspace/sc-llm-test-suite/results/glm53f-fp4local-arms-20261230/glm53f-8k-high.answer.txt",
+        "reasoning": "/home/ycui/workspace/sc-llm-test-suite/results/glm53f-fp4local-arms-20261230/glm53f-8k-high.reasoning.txt",
+        "raw": "/home/ycui/workspace/sc-llm-test-suite/results/glm53f-fp4local-arms-20261230/glm53f-8k-high.raw.json",
+        "grade": "/home/ycui/workspace/sc-llm-test-suite/results/glm53f-fp4local-arms-20261230/glm53f-8k-high.grade.json"
+      },
+      "token_accounting": {
+        "ok": true,
+        "status": "ok",
+        "parsed_tokens": 1387,
+        "completion_tokens": 1389,
+        "divergence": 0.0014,
+        "tolerance": 0.2,
+        "method": "tokenize"
+      },
+      "haystack": {
+        "excerpt_of": "corpus-3072-common-key-384k-s384.json",
+        "needle_count": 64,
+        "prefix_end_byte": 38012,
+        "prefix_chars": 37802,
+        "approx_prompt_tokens": 8000,
+        "context_length_exact": false
+      },
+      "out_tokens_approx": 354,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 6.071,
+        "total_s": 43.599,
+        "decode_s": 37.528,
+        "prompt_tokens": 8775,
+        "completion_tokens": 1389,
+        "reasoning_tokens": 783,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": null,
+        "pp_tps": 1445.3,
+        "tg_tps": 37.01,
+        "pp_tps_uncached": null,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "grading_stream": "content-only",
+      "found_in": {
+        "both": 64,
+        "content_only": 0,
+        "reasoning_only": 0,
+        "neither": 0
+      },
+      "recall_content_only": 64,
+      "recall_union": 64,
+      "answer_omission_count": 0,
+      "answer_omission": [],
+      "position_deciles": [
+        {
+          "decile": 0,
+          "range": "0.0-0.1",
+          "expected": 64,
+          "missed": 0,
+          "miss_rate": 0.0
+        },
+        {
+          "decile": 1,
+          "range": "0.1-0.2",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 2,
+          "range": "0.2-0.3",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 3,
+          "range": "0.3-0.4",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 4,
+          "range": "0.4-0.5",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 5,
+          "range": "0.5-0.6",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 6,
+          "range": "0.6-0.7",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 7,
+          "range": "0.7-0.8",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 8,
+          "range": "0.8-0.9",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        },
+        {
+          "decile": 9,
+          "range": "0.9-1.0",
+          "expected": 0,
+          "missed": 0,
+          "miss_rate": null
+        }
+      ]
+    }
+  }
+}
