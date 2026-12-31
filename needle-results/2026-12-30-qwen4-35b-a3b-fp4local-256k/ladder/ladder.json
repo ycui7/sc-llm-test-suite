@@ -1,0 +1,417 @@
+{
+  "suite": "needle-length-ladder",
+  "plot_title": "Qwen4-35B-A3B-FP4-Local [FP4-Local] [ctx 1,048,576]",
+  "model": "qwen4-35b-a3b-fp4local",
+  "base_url": "http://gx10-f9e3.tail689390.ts.net:8000/v1",
+  "tokenize_url": "http://gx10-f9e3.tail689390.ts.net:8000/tokenize",
+  "ctx": 1048576,
+  "effort_list": null,
+  "lengths_run": [
+    "8K",
+    "16K",
+    "32K",
+    "64K",
+    "128K",
+    "192K",
+    "256K",
+    "384K"
+  ],
+  "runs": [
+    {
+      "label": "8K",
+      "test": "quick-needle-8k",
+      "kind": "quick",
+      "corpus_file": "corpus-64-common-key-8k-s384.json",
+      "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+      "target_prompt_tokens": 8000,
+      "exit_code": 0,
+      "elapsed_s": 16.7,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-8k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-8k.json",
+      "excerpt_needles": 64,
+      "context_length_exact": false,
+      "verdict": "PASS",
+      "passed_at": [
+        "high",
+        "xhigh"
+      ],
+      "prompt_tokens": 8990,
+      "levels": {
+        "high": {
+          "recall": 64,
+          "n_expected": 64,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "exit": 0,
+          "elapsed_s": 8.284
+        },
+        "xhigh": {
+          "recall": 64,
+          "n_expected": 64,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "exit": 0,
+          "elapsed_s": 8.175
+        }
+      },
+      "pretest_passed_level": null,
+      "pretest_rows": null,
+      "big_run_skipped": false,
+      "mode": "effort-sweep",
+      "corpus": "corpus-3072-common-key-384k-s384.json",
+      "instrument": false,
+      "failed": false
+    },
+    {
+      "label": "16K",
+      "test": "quick-needle-16k",
+      "kind": "quick",
+      "corpus_file": "corpus-128-common-key-16k-s384.json",
+      "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+      "target_prompt_tokens": 16000,
+      "exit_code": 0,
+      "elapsed_s": 32.8,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-16k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-16k.json",
+      "excerpt_needles": 128,
+      "context_length_exact": false,
+      "verdict": "PASS",
+      "passed_at": [
+        "high",
+        "xhigh"
+      ],
+      "prompt_tokens": 18123,
+      "levels": {
+        "high": {
+          "recall": 128,
+          "n_expected": 128,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "exit": 0,
+          "elapsed_s": 16.302
+        },
+        "xhigh": {
+          "recall": 128,
+          "n_expected": 128,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "exit": 0,
+          "elapsed_s": 16.178
+        }
+      },
+      "pretest_passed_level": null,
+      "pretest_rows": null,
+      "big_run_skipped": false,
+      "mode": "effort-sweep",
+      "corpus": "corpus-3072-common-key-384k-s384.json",
+      "instrument": false,
+      "failed": false
+    },
+    {
+      "label": "32K",
+      "test": "quick-needle-32k",
+      "kind": "quick",
+      "corpus_file": "corpus-256-common-key-32k-s384.json",
+      "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+      "target_prompt_tokens": 32000,
+      "exit_code": 0,
+      "elapsed_s": 129.5,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-32k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-32k.json",
+      "excerpt_needles": 256,
+      "context_length_exact": false,
+      "verdict": "PASS",
+      "passed_at": [
+        "high",
+        "xhigh"
+      ],
+      "prompt_tokens": 36241,
+      "levels": {
+        "high": {
+          "recall": 256,
+          "n_expected": 256,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "exit": 0,
+          "elapsed_s": 62.873
+        },
+        "xhigh": {
+          "recall": 256,
+          "n_expected": 256,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "exit": 0,
+          "elapsed_s": 66.069
+        }
+      },
+      "pretest_passed_level": null,
+      "pretest_rows": null,
+      "big_run_skipped": false,
+      "mode": "effort-sweep",
+      "corpus": "corpus-3072-common-key-384k-s384.json",
+      "instrument": false,
+      "failed": false
+    },
+    {
+      "label": "64K",
+      "test": "quick-needle-64k",
+      "kind": "quick",
+      "corpus_file": "corpus-512-common-key-64k-s384.json",
+      "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+      "target_prompt_tokens": 64000,
+      "exit_code": 1,
+      "elapsed_s": 363.3,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-64k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/quick-needle-64k.json",
+      "excerpt_needles": 512,
+      "context_length_exact": false,
+      "verdict": "FAIL",
+      "passed_at": [],
+      "prompt_tokens": 71790,
+      "levels": {
+        "high": {
+          "recall": 510,
+          "n_expected": 512,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 148.195
+        },
+        "xhigh": {
+          "recall": 510,
+          "n_expected": 512,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 212.993
+        }
+      },
+      "pretest_passed_level": null,
+      "pretest_rows": null,
+      "big_run_skipped": false,
+      "mode": "effort-sweep",
+      "corpus": "corpus-3072-common-key-384k-s384.json",
+      "instrument": false,
+      "failed": true
+    },
+    {
+      "label": "128K",
+      "test": "common-word-needle-128k",
+      "kind": "ladder",
+      "corpus_file": "corpus-1024-common-key-128k-s128.json",
+      "corpus_sha256": "d691ce8da1d127d5a5545857c01a9799537a7046c7e83d461721b6ab2ff0d440",
+      "target_prompt_tokens": 128000,
+      "exit_code": 0,
+      "elapsed_s": 833.6,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-128k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-128k.json",
+      "verdict": "PASS",
+      "passed_at": [
+        "high"
+      ],
+      "prompt_tokens": 128090,
+      "levels": {
+        "high": {
+          "recall": 1022,
+          "n_expected": 1024,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "exit": 0,
+          "elapsed_s": 241.458
+        },
+        "xhigh": {
+          "recall": 1021,
+          "n_expected": 1024,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 568.171
+        }
+      },
+      "pretest_passed_level": "off",
+      "pretest_rows": [
+        {
+          "effort": "off",
+          "recall": 256,
+          "n_expected": 256,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "fatal": null,
+          "exit": 0
+        }
+      ],
+      "big_run_skipped": false,
+      "mode": "pretest32k+effort-sweep",
+      "corpus": "corpus-1024-common-key-128k-s128.json",
+      "instrument": false,
+      "failed": false
+    },
+    {
+      "label": "192K",
+      "test": "common-word-needle-192k",
+      "kind": "ladder",
+      "corpus_file": "corpus-1536-common-key-192k-s192.json",
+      "corpus_sha256": "70b2bea18eb5968c09efc25c2f2c369c79f38eabf048b8ff1d90331c8c9ef78a",
+      "target_prompt_tokens": 192000,
+      "exit_code": 1,
+      "elapsed_s": 957.1,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-192k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-192k.json",
+      "verdict": "FAIL",
+      "passed_at": [],
+      "prompt_tokens": 192166,
+      "levels": {
+        "high": {
+          "recall": 1470,
+          "n_expected": 1536,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 431.444
+        },
+        "xhigh": {
+          "recall": 1456,
+          "n_expected": 1536,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 454.835
+        }
+      },
+      "pretest_passed_level": "low",
+      "pretest_rows": [
+        {
+          "effort": "off",
+          "recall": 253,
+          "n_expected": 256,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "fatal": null,
+          "exit": 1
+        },
+        {
+          "effort": "low",
+          "recall": 256,
+          "n_expected": 256,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "fatal": null,
+          "exit": 0
+        }
+      ],
+      "big_run_skipped": false,
+      "mode": "pretest32k+effort-sweep",
+      "corpus": "corpus-1536-common-key-192k-s192.json",
+      "instrument": false,
+      "failed": true
+    },
+    {
+      "label": "256K",
+      "test": "common-word-needle-256k",
+      "kind": "ladder",
+      "corpus_file": "corpus-2048-common-key-256k-s256.json",
+      "corpus_sha256": "79db17817f139b6e81c0382db3cc670cca2dd03bd72d724d281d81d8290a3aa3",
+      "target_prompt_tokens": 256000,
+      "exit_code": 1,
+      "elapsed_s": 778.6,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-256k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-256k.json",
+      "verdict": "FAIL",
+      "passed_at": [],
+      "prompt_tokens": 256249,
+      "levels": {
+        "high": {
+          "recall": 1403,
+          "n_expected": 2048,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 348.16
+        },
+        "xhigh": {
+          "recall": 1410,
+          "n_expected": 2048,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 393.561
+        }
+      },
+      "pretest_passed_level": "off",
+      "pretest_rows": [
+        {
+          "effort": "off",
+          "recall": 256,
+          "n_expected": 256,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "fatal": null,
+          "exit": 0
+        }
+      ],
+      "big_run_skipped": false,
+      "mode": "pretest32k+effort-sweep",
+      "corpus": "corpus-2048-common-key-256k-s256.json",
+      "instrument": false,
+      "failed": true
+    },
+    {
+      "label": "384K",
+      "test": "common-word-needle-384k",
+      "kind": "ladder",
+      "corpus_file": "corpus-3072-common-key-384k-s384.json",
+      "corpus_sha256": "0aa8a595c822b35162d22cfb1386df137d608aa85aa518480b5b79108b0b3b4a",
+      "target_prompt_tokens": 384000,
+      "exit_code": 1,
+      "elapsed_s": 1020.3,
+      "log": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-384k.log",
+      "result_json": "results/needle-ladder-qwen4-35b-a3b-fp4local-20261230-165316/ladder/common-word-needle-384k.json",
+      "verdict": "FAIL",
+      "passed_at": [],
+      "prompt_tokens": 384472,
+      "levels": {
+        "high": {
+          "recall": 1254,
+          "n_expected": 3072,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 410.196
+        },
+        "xhigh": {
+          "recall": 1587,
+          "n_expected": 3072,
+          "verdict": "FAIL",
+          "finish_reason": "stop",
+          "exit": 1,
+          "elapsed_s": 553.643
+        }
+      },
+      "pretest_passed_level": "off",
+      "pretest_rows": [
+        {
+          "effort": "off",
+          "recall": 256,
+          "n_expected": 256,
+          "verdict": "PASS",
+          "finish_reason": "stop",
+          "fatal": null,
+          "exit": 0
+        }
+      ],
+      "big_run_skipped": false,
+      "mode": "pretest32k+effort-sweep",
+      "corpus": "corpus-3072-common-key-384k-s384.json",
+      "instrument": false,
+      "failed": true
+    }
+  ],
+  "failed_context_lengths": [
+    "64K",
+    "192K",
+    "256K",
+    "384K"
+  ],
+  "instrument_errors": [],
+  "all_pass": false
+}
