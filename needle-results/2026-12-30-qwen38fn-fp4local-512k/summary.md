@@ -39,8 +39,9 @@
 
 - Command: `scripts/needle_ladder_only.sh qwen38fn-fp4local 524288 all "<title>" xhigh,medium,low` → suite
   `run_needle_length_ladder.py` (suite HEAD `d876fca`; final PNG replotted with speed-footer commit `da99850`).
-- Effort list forced: TensorFold engine does not self-report efforts; its 400 body says supported types are
-  `xhigh (default), medium, and low` (low is below the suite floor and was skipped).
+- Effort list forced: the qwen38fn lane is **HyperFlare** (`flare 0.7.11`, image `flare-qwen4-fp4local:lane-0.7.11-eo`), not TensorFold.
+  FLARE does not advertise efforts in `/v1/models` for this core, and its 400 body says "Supported types are xhigh (default), medium, and low" —
+  the suite's discovery regex matches "supported efforts are", so it missed this message → passed `--effort-list xhigh,medium,low` (low below suite floor, skipped).
 - Result: **FAIL 6/8 rungs PASS** (failed 256K, 384K; miss tolerance 0.25 %).
 
 | rung | prompt tok | elapsed s | rung verdict | medium | xhigh |
