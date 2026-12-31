@@ -98,7 +98,8 @@ def main():
     ap.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     ap.add_argument("--tokenize-url", default=None,
                     help="engine /tokenize URL (default: base-url without /v1 + /tokenize)")
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--model", default=None,
+                    help="served model id (required unless --replot)")
     ap.add_argument("--api-key", default=os.environ.get("QC_API_KEY"))
     ap.add_argument("--ctx", type=int, default=1_048_576)
     ap.add_argument("--lengths", default=DEFAULT_LENGTHS,
@@ -120,7 +121,33 @@ def main():
     ap.add_argument("--plot-title", default=None,
                     help="title for missrate.png (e.g. 'vendor/repo [quant] [ctx]')")
     ap.add_argument("--stop-on-fail", action="store_true")
+    ap.add_argument("--replot", action="store_true",
+                    help="regenerate missrate.png from an existing --out-dir (saved rung JSONs); "
+                         "NO requests are sent to the engine")
     args = ap.parse_args()
+
+    if args.replot:
+        if not args.out_dir:
+            raise SystemExit("FATAL: --replot needs --out-dir <existing ladder results dir>")
+        out_dir = args.out_dir
+        ladder_path = os.path.join(out_dir, "ladder.json")
+        model = args.model
+        saved_title = None
+        if os.path.exists(ladder_path):
+            try:
+                ladder_d = json.load(open(ladder_path, encoding="utf-8"))
+                model = model or ladder_d.get("model")
+                saved_title = ladder_d.get("plot_title")
+            except Exception as e:
+                print(f"WARN: could not read {ladder_path}: {e}", flush=True)
+        title = args.plot_title or saved_title or f"{model or 'model'} - needle miss rate vs context"
+        plot_path = os.path.join(out_dir, "missrate.png")
+        pm.plot_results_dir(out_dir, plot_path, title)
+        print(f"missrate plot (replot, no API calls): {plot_path}", flush=True)
+        return 0
+
+    if not args.model:
+        raise SystemExit("FATAL: --model is required unless --replot is used")
 
     tokenize_url = args.tokenize_url or derive_tokenize_url(args.base_url)
     by_label = build_rung_map()
@@ -199,7 +226,8 @@ def main():
                 pass
         run["failed"] = run["verdict"] != "PASS"
         runs.append(run)
-        ladder = {"suite": "needle-length-ladder", "model": args.model,
+        ladder = {"suite": "needle-length-ladder", "plot_title": args.plot_title,
+                  "model": args.model,
                   "base_url": args.base_url, "tokenize_url": tokenize_url,
                   "ctx": args.ctx, "effort_list": args.effort_list,
                   "lengths_run": [r["label"] for r in runs],
