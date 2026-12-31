@@ -30,6 +30,10 @@
 
 ![needle miss rate 8K-384K bf16](ladder/missrate.png)
 
+Side-by-side QAD vs BF16 (both 8K–384K, efforts high/xhigh, per-panel speed footer):
+
+![qwen4 needle QAD vs BF16 side by side](qwen4_needle_qad_vs_bf16_side_by_side.png)
+
 ## QAD FP4-Local vs BF16 on the same suite ladder (qwen4-35b-a3b)
 
 qad = `needle-results/2026-12-30-qwen4-35b-a3b-fp4local-256k/ladder/ladder.json` (same suite HEAD, same ctx 1,048,576, same efforts).

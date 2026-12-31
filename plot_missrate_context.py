@@ -470,7 +470,13 @@ def render_png(datasets, out_path, meta=None):
         pieces = [f"{ctx}K {speeds[ctx]['pp']:,.0f}/{speeds[ctx]['tg']:.1f}"
                   for ctx in AXIS_CONTEXTS if ctx in speeds]
         if pieces:
-            footer_lines.append("Speed pp/tg (t/s, cold-prefill arm at each rung): "
+            prefix = ""
+            if len(datasets) > 1:
+                lbl = str(item[0]).split(" — ")[0]
+                if len(lbl) > 44:
+                    lbl = lbl[:43] + "…"
+                prefix = lbl + ": "
+            footer_lines.append(prefix + "Speed pp/tg (t/s, cold-prefill arm at each rung): "
                                 + " · ".join(pieces))
     f_speed = _font("DejaVuSans.ttf", 14)
     wrapped = []
