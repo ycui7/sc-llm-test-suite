@@ -1,0 +1,549 @@
+{
+  "suite": "needles-v2",
+  "mode": "pretest32k+effort-sweep",
+  "test": "common-word-needle-128k",
+  "ok": true,
+  "verdict": "PASS",
+  "model": "qwen38fn-fp4local",
+  "base_url": "http://gx10-f9e3.tail689390.ts.net:8000/v1",
+  "temperature": 1.0,
+  "seed": 1234,
+  "thinking": "on",
+  "supported_efforts": [
+    "xhigh",
+    "medium",
+    "low"
+  ],
+  "effort_source": "--effort-list",
+  "effort_floor": "medium",
+  "included_efforts": [
+    "medium",
+    "xhigh"
+  ],
+  "skipped_efforts": [
+    "low"
+  ],
+  "levels": {
+    "medium": {
+      "recall": 1023,
+      "n_expected": 1024,
+      "verdict": "PASS",
+      "finish_reason": "stop",
+      "fatal": null,
+      "exit": 0,
+      "elapsed_s": 247.442
+    },
+    "xhigh": {
+      "recall": 1020,
+      "n_expected": 1024,
+      "verdict": "FAIL",
+      "finish_reason": "stop",
+      "fatal": null,
+      "exit": 1,
+      "elapsed_s": 741.254
+    }
+  },
+  "passed_at": [
+    "medium"
+  ],
+  "n_arms": 2,
+  "arms": [
+    {
+      "arm": 0,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 27.575,
+        "total_s": 247.442,
+        "decode_s": 219.868,
+        "prompt_tokens": 128099,
+        "completion_tokens": 27611,
+        "reasoning_tokens": 15712,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": 0,
+        "pp_tps": 4645.5,
+        "tg_tps": 125.58,
+        "pp_tps_uncached": null,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "effort": "medium",
+      "grade": {
+        "n_expected": 1024,
+        "n_parsed": 1023,
+        "strict_recall": 1023,
+        "missed": 1,
+        "miss_rate": 0.000977,
+        "miss_tolerance_frac": 0.0025,
+        "absent": [
+          "courage-honest"
+        ],
+        "wrong_value": [],
+        "fabricated": [],
+        "duplicates": 0,
+        "failures_by_class": {
+          "two-word-key": 1
+        },
+        "failures_by_decile": {
+          "3": 1
+        },
+        "verdict": "PASS",
+        "elapsed_s": 247.4,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 128099,
+          "completion_tokens": 27611,
+          "total_tokens": 155710,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 15712
+          }
+        },
+        "temperature": 1.0,
+        "thinking": "on",
+        "idle_gate": "unknown",
+        "test": "common-word-needle-128k",
+        "corpus": "corpus-1024-common-key-128k-s128.json",
+        "corpus_sha256": "d691ce8da1d127d5a5545857c01a9799537a7046c7e83d461721b6ab2ff0d440",
+        "answer_sha256": "8bcd88ba2ea0749946b63e0d91bdfb331e368cb687809cd26e3f846c8f6e22e7",
+        "reasoning_sha256": "b63d2388336e82c6aa522624724f2813237c3affdff9f9005ae889dd5797044c",
+        "artifacts": {
+          "content": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.medium.answer.txt",
+          "reasoning": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.medium.reasoning.txt",
+          "raw": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.medium.raw.json",
+          "grade": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.medium.grade.json"
+        },
+        "token_accounting": {
+          "ok": true,
+          "status": "ok",
+          "parsed_tokens": 27607,
+          "completion_tokens": 27611,
+          "divergence": 0.0001,
+          "tolerance": 0.2,
+          "method": "tokenize"
+        },
+        "haystack": {
+          "first": 0.0,
+          "last": 0.9990181450465876,
+          "gap_mean": 0.0009765573265362537,
+          "gap_max": 0.0009891959250266646,
+          "gap_min": 0.0009690082530873223,
+          "hay_chars": 544887,
+          "uniform": true
+        },
+        "out_tokens_approx": 5754,
+        "timing": {
+          "method": "stream",
+          "ttft_s": 27.575,
+          "total_s": 247.442,
+          "decode_s": 219.868,
+          "prompt_tokens": 128099,
+          "completion_tokens": 27611,
+          "reasoning_tokens": 15712,
+          "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+          "cached_tokens": 0,
+          "pp_tps": 4645.5,
+          "tg_tps": 125.58,
+          "pp_tps_uncached": null,
+          "lane_running_before": null,
+          "lane_running_after": null,
+          "timing_valid": null
+        },
+        "grading_stream": "content-only",
+        "found_in": {
+          "both": 1023,
+          "content_only": 0,
+          "reasoning_only": 0,
+          "neither": 1
+        },
+        "recall_content_only": 1023,
+        "recall_union": 1023,
+        "answer_omission_count": 0,
+        "answer_omission": [],
+        "position_deciles": [
+          {
+            "decile": 0,
+            "range": "0.0-0.1",
+            "expected": 103,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 1,
+            "range": "0.1-0.2",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 2,
+            "range": "0.2-0.3",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 3,
+            "range": "0.3-0.4",
+            "expected": 103,
+            "missed": 1,
+            "miss_rate": 0.0097
+          },
+          {
+            "decile": 4,
+            "range": "0.4-0.5",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 5,
+            "range": "0.5-0.6",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 6,
+            "range": "0.6-0.7",
+            "expected": 103,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 7,
+            "range": "0.7-0.8",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 8,
+            "range": "0.8-0.9",
+            "expected": 103,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 9,
+            "range": "0.9-1.0",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "arm": 1,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 27.55,
+        "total_s": 741.254,
+        "decode_s": 713.705,
+        "prompt_tokens": 128141,
+        "completion_tokens": 81487,
+        "reasoning_tokens": 69623,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": 42,
+        "pp_tps": 4651.3,
+        "tg_tps": 114.17,
+        "pp_tps_uncached": 4649.8,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "effort": "xhigh",
+      "grade": {
+        "n_expected": 1024,
+        "n_parsed": 1020,
+        "strict_recall": 1020,
+        "missed": 4,
+        "miss_rate": 0.003906,
+        "miss_tolerance_frac": 0.0025,
+        "absent": [
+          "believed-contents",
+          "butter-killed",
+          "courage-honest",
+          "relief-power"
+        ],
+        "wrong_value": [],
+        "fabricated": [],
+        "duplicates": 0,
+        "failures_by_class": {
+          "two-word-key": 4,
+          "in_interference_group": 1
+        },
+        "failures_by_decile": {
+          "3": 1,
+          "8": 3
+        },
+        "verdict": "FAIL",
+        "elapsed_s": 741.3,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 128141,
+          "completion_tokens": 81487,
+          "total_tokens": 209628,
+          "prompt_tokens_details": {
+            "cached_tokens": 42
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 69623
+          }
+        },
+        "temperature": 1.0,
+        "thinking": "on",
+        "idle_gate": "unknown",
+        "test": "common-word-needle-128k",
+        "corpus": "corpus-1024-common-key-128k-s128.json",
+        "corpus_sha256": "d691ce8da1d127d5a5545857c01a9799537a7046c7e83d461721b6ab2ff0d440",
+        "answer_sha256": "16857a0f6250cee70b5fc5cebf30c7d4050aab0516e3d40e11a59be58bdd8569",
+        "reasoning_sha256": "aebb49352a7d43847d0690e1f620a7bd2123bd3892afdf789981852659a08fd9",
+        "artifacts": {
+          "content": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.xhigh.answer.txt",
+          "reasoning": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.xhigh.reasoning.txt",
+          "raw": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.xhigh.raw.json",
+          "grade": "results/needle-ladder-qwen38fn-fp4local-20261230-152123/ladder/common-word-needle-128k.xhigh.grade.json"
+        },
+        "token_accounting": {
+          "ok": true,
+          "status": "ok",
+          "parsed_tokens": 81483,
+          "completion_tokens": 81487,
+          "divergence": 0.0,
+          "tolerance": 0.2,
+          "method": "tokenize"
+        },
+        "haystack": {
+          "first": 0.0,
+          "last": 0.9990181450465876,
+          "gap_mean": 0.0009765573265362537,
+          "gap_max": 0.0009891959250266646,
+          "gap_min": 0.0009690082530873223,
+          "hay_chars": 544887,
+          "uniform": true
+        },
+        "out_tokens_approx": 5738,
+        "timing": {
+          "method": "stream",
+          "ttft_s": 27.55,
+          "total_s": 741.254,
+          "decode_s": 713.705,
+          "prompt_tokens": 128141,
+          "completion_tokens": 81487,
+          "reasoning_tokens": 69623,
+          "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+          "cached_tokens": 42,
+          "pp_tps": 4651.3,
+          "tg_tps": 114.17,
+          "pp_tps_uncached": 4649.8,
+          "lane_running_before": null,
+          "lane_running_after": null,
+          "timing_valid": null
+        },
+        "grading_stream": "content-only",
+        "found_in": {
+          "both": 1020,
+          "content_only": 0,
+          "reasoning_only": 0,
+          "neither": 4
+        },
+        "recall_content_only": 1020,
+        "recall_union": 1020,
+        "answer_omission_count": 0,
+        "answer_omission": [],
+        "position_deciles": [
+          {
+            "decile": 0,
+            "range": "0.0-0.1",
+            "expected": 103,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 1,
+            "range": "0.1-0.2",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 2,
+            "range": "0.2-0.3",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 3,
+            "range": "0.3-0.4",
+            "expected": 103,
+            "missed": 1,
+            "miss_rate": 0.0097
+          },
+          {
+            "decile": 4,
+            "range": "0.4-0.5",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 5,
+            "range": "0.5-0.6",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 6,
+            "range": "0.6-0.7",
+            "expected": 103,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 7,
+            "range": "0.7-0.8",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 8,
+            "range": "0.8-0.9",
+            "expected": 103,
+            "missed": 3,
+            "miss_rate": 0.0291
+          },
+          {
+            "decile": 9,
+            "range": "0.9-1.0",
+            "expected": 102,
+            "missed": 0,
+            "miss_rate": 0.0
+          }
+        ]
+      }
+    }
+  ],
+  "jobs": {
+    "needle_gate": {
+      "arms_total": 2,
+      "arms_passed": 1,
+      "recalls": [
+        1023,
+        1020
+      ],
+      "verdicts": [
+        "PASS",
+        "FAIL"
+      ]
+    },
+    "long_context": {
+      "ctx": 524288,
+      "prompt_tokens": [
+        128099,
+        128141
+      ],
+      "max_prompt_tokens": 128141,
+      "pct_of_ctx": 24.4,
+      "accepted": true,
+      "finish_reasons": [
+        "stop",
+        "stop"
+      ]
+    },
+    "speed": {
+      "pp_tps": {
+        "n": 2,
+        "mean": 4648.4,
+        "sd": 2.9,
+        "min": 4645.5,
+        "max": 4651.3
+      },
+      "tg_tps": {
+        "n": 2,
+        "mean": 119.88,
+        "sd": 5.7,
+        "min": 114.17,
+        "max": 125.58
+      }
+    },
+    "kv_cache": {
+      "warm_arms": 0,
+      "cold_arms": 2,
+      "arms": [
+        {
+          "arm": 0,
+          "prompt_tokens": 128099,
+          "cached_tokens": 0,
+          "cached_fraction": 0.0,
+          "warm": false,
+          "finish_reason": "stop",
+          "recall": 1023,
+          "verdict": "PASS"
+        },
+        {
+          "arm": 1,
+          "prompt_tokens": 128141,
+          "cached_tokens": 42,
+          "cached_fraction": 0.0003277639475265528,
+          "warm": false,
+          "finish_reason": "stop",
+          "recall": 1020,
+          "verdict": "FAIL"
+        }
+      ]
+    }
+  },
+  "grading_stream": "content-only",
+  "precheck": {
+    "test": "common-word-needle-128k",
+    "prompt_tokens": 128090,
+    "ctx": 524288,
+    "out_margin": 1024,
+    "pin": {
+      "prompt_tokens_target": 128000,
+      "tol_frac": 0.01,
+      "drift_frac": 0.000703
+    },
+    "ok": true,
+    "verdict": "PRECHECK_OK",
+    "reason": "all pre-flight gates passed",
+    "target_prompt_tokens": 128000,
+    "target_tol_frac": 0.005,
+    "calibrated_body_chars": 544887
+  },
+  "corpus": "corpus-1024-common-key-128k-s128.json",
+  "corpus_sha256": "d691ce8da1d127d5a5545857c01a9799537a7046c7e83d461721b6ab2ff0d440",
+  "pretest": {
+    "excerpt": {
+      "target_tokens": 32000,
+      "hay_chars": 544887,
+      "cut_chars": 135741,
+      "prompt_tokens": 32382,
+      "subset_needles": 256
+    },
+    "rows": [
+      {
+        "effort": "low",
+        "recall": 256,
+        "n_expected": 256,
+        "verdict": "PASS",
+        "finish_reason": "stop",
+        "fatal": null,
+        "exit": 0
+      }
+    ],
+    "passed_level": "low",
+    "level_sequence": [
+      "low",
+      "medium",
+      "xhigh"
+    ]
+  }
+}

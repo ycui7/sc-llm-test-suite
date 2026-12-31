@@ -32,22 +32,31 @@
 | prefix-cache | PASS 5/5 | cold ttft 16.64 s → warm 0.16 s; cached 81070/81075; cold cached=0 |
 | speed | FAIL 2/3 | pp 2.69K tok/s; tg c1 83.3 t/s, c2 agg 119.5 t/s (1.44×, gate needs >1.5×), c2 req 61.3; c4 missing (bench aborted early) |
 | table-alignment | INFO | |
-| needle 384K (3072 common-word, 3 arms) | FAIL | 1123 / (arm1 fatal) / 1365 of 3072 (36.6% / 44.4%) |
+| needle full 8K–384K ladder (`run_needle_length_ladder.py`) | **FAIL 6/8** | 8K–192K PASS; 256K FAIL (medium 2012/2048, xhigh 1418/2048); 384K FAIL (medium 1993/3072, xhigh 1262/3072) |
 | needle 32K warm rerun (256) | PASS | 256/256, ttft 7.67 s, tg 116.5 t/s, pp 4731 |
 
-## Common-word needle arms (prompt 384,472 / 384,559 / 384,562 tok, ctx 524,288)
+## Full 8K–384K ladder (2026-12-30 15:21–16:50 PT)
 
-| arm | strict recall | missed | fab | wrong | dups | ttft s | tg t/s | pp t/s | total s | out tok | reasoning tok | cached |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 0 | 1123/3072 (36.6%) | 1949 | 0 | 0 | 0 | 85.758 | 119.74 | 4484.2 | 338.5 | 30269 | 17198 | 42 |
-| 1 | fatal `empty_content` | — | — | — | — | — | — | — | 421 (86,238 reasoning chars) | — | — | — |
-| 2 | 1365/3072 (44.4%) | 1707 | 0 | 0 | 0 | 86.030 | 104.88 | 4470.1 | 714.8 | 65946 | 50051 | 42 |
+- Command: `scripts/needle_ladder_only.sh qwen38fn-fp4local 524288 all "<title>" xhigh,medium,low` → suite
+  `run_needle_length_ladder.py` (suite HEAD `d876fca`; final PNG replotted with speed-footer commit `da99850`).
+- Effort list forced: TensorFold engine does not self-report efforts; its 400 body says supported types are
+  `xhigh (default), medium, and low` (low is below the suite floor and was skipped).
+- Result: **FAIL 6/8 rungs PASS** (failed 256K, 384K; miss tolerance 0.25 %).
 
-- Both valid arms print the needle list front-to-back and **stop early**: deciles 0–3 clean, dec4 100% (arm0) / 52.1% (arm2),
-  dec5–9 **100% missed** → recall is bounded by output length, not retrieval misses (answer_omission=0, no wrong values,
-  no fabrications). Mean recall 1244.0 (sd 121.0); pp 4477.15 (sd 7.05); tg 112.31 (sd 7.43).
-- Arm 1 emitted only reasoning (86K chars) and stopped with empty content (no requester max_tokens cap) → fatal, excluded.
-- 32K warm: 256/256 strict, 0 absent, dec0 only.
-- Plot: `needles-v2-common.png`.
+| rung | prompt tok | elapsed s | rung verdict | medium | xhigh |
+|---|---|---|---|---|---|
+| 8K | 8,990 | 47.7 | PASS | 64/64 PASS | 64/64 PASS |
+| 16K | 18,123 | 177.2 | PASS | 128/128 PASS | 128/128 PASS |
+| 32K | 36,241 | 298.6 | PASS | 256/256 PASS | 256/256 PASS |
+| 64K | 71,790 | 361.0 | PASS | 512/512 PASS | 512/512 PASS |
+| 128K | 128,090 | 1054.3 | PASS | 1023/1024 PASS | 1020/1024 FAIL |
+| 192K | 192,166 | 899.8 | PASS | 1536/1536 PASS | 1536/1536 PASS |
+| 256K | 256,249 | 1446.1 | **FAIL** | 2012/2048 FAIL (98.2 %) | 1418/2048 FAIL (69.2 %) |
+| 384K | 384,472 | 1068.5 | **FAIL** | 1993/3072 FAIL (64.9 %) | 1262/3072 FAIL (41.1 %) |
 
-![needle 384K common-word](needles-v2-common.png)
+- Speed footer (cold-prefill arm pp/tg t/s): 8K 4,487/110.1 · 16K 4,731/132.4 · 32K 4,776/130.2 · 64K 4,703/127.8 ·
+  128K 4,650/114.2 · 192K 4,617/115.9 · 256K 4,624/107.5 · 384K 4,449/118.3.
+- Source: `results/needle-ladder-qwen38fn-fp4local-20261230-152123/` (rung summaries + grades copied under `ladder/`, raw excluded).
+- The earlier single-rung 384K run (output-bound arms, 4-panel plot) is superseded and its PNG removed.
+
+![needle miss rate 8K-384K](ladder/missrate.png)
