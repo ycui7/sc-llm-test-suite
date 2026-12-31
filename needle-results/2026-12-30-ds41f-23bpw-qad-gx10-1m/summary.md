@@ -56,3 +56,17 @@
   second boot OK (`hf-boot-ds41f`, log `boot_ds41f2.log`).
 - Head NVMe freed to 194 G before boot (workspace dirs archived to `~/ext2` with symlinks; caches/journal removed).
 - Worker disk after staging 121 G free; both nodes MemAvailable 11–12 GiB (MinerU stopped).
+
+
+## Side-by-side: ds41f vs qwen38fn-fp4local vs qwen4-35b-a3b-fp4local (all gx10 HyperFlare TP2, 8K–384K ladder)
+
+![ds41f vs qwen38fn vs qwen4 fp4local side by side](ds41f_vs_qwen38fn_vs_qwen4_fp4local_side_by_side.png)
+
+Missed-needle % at key rungs (lower is better):
+- 8K–192K: ds41f 0.00 % (all efforts; PASS all rungs); qwen38fn 0.00 % except 128K (0.10/0.39 %, PASS);
+  qwen4 0.39 % at 64K (FAIL), 0.20/0.29 % at 128K (PASS), 4.30/5.21 % at 192K (FAIL).
+- 256K: ds41f 0.05 % max (1 miss, FAIL), high/xhigh 0.00 %; qwen38fn 1.76 % medium / 30.76 % xhigh;
+  qwen4 31.49 % / 31.15 %.
+- 384K: ds41f **0.42 % high, 32.06 % xhigh, 0.03 % max (PASS via max)**; qwen38fn 35.12 % medium / 58.92 % xhigh;
+  qwen4 59.18 % high / 48.34 % xhigh.
+- Speed footer pp/tg (t/s): ds41f ~5.3–6.7K / 72–87 · qwen38fn ~4.4–4.8K / 108–132 · qwen4 ~7.8–8.8K / 168–241.
