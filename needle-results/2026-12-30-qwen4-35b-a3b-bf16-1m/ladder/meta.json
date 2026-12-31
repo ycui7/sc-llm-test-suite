@@ -1,0 +1,1 @@
+{"engine_name": "vLLM eugr vllm-node TP2 c3 (Qwen4-35B-A3B-BF16 recipe, MTP3, max_num_seqs 3)", "gpu_type": "NVIDIA GB10", "gpu_vram": "121.6 GiB unified"}

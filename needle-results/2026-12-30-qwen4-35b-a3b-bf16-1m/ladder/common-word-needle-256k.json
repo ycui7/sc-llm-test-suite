@@ -1,0 +1,785 @@
+{
+  "suite": "needles-v2",
+  "mode": "pretest32k+effort-sweep",
+  "test": "common-word-needle-256k",
+  "ok": false,
+  "verdict": "FAIL",
+  "model": "qwen4-35b-a3b-bf16",
+  "base_url": "http://gx10-f9e3.tail689390.ts.net:8000/v1",
+  "temperature": 1.0,
+  "seed": 1234,
+  "thinking": "on",
+  "supported_efforts": [
+    "high",
+    "xhigh"
+  ],
+  "effort_source": "--effort-list",
+  "effort_floor": "medium",
+  "included_efforts": [
+    "high",
+    "xhigh"
+  ],
+  "skipped_efforts": [],
+  "levels": {
+    "high": {
+      "recall": 1939,
+      "n_expected": 2048,
+      "verdict": "FAIL",
+      "finish_reason": "stop",
+      "fatal": null,
+      "exit": 1,
+      "elapsed_s": 1038.515
+    },
+    "xhigh": {
+      "recall": 1925,
+      "n_expected": 2048,
+      "verdict": "FAIL",
+      "finish_reason": "stop",
+      "fatal": null,
+      "exit": 1,
+      "elapsed_s": 774.967
+    }
+  },
+  "passed_at": [],
+  "n_arms": 2,
+  "arms": [
+    {
+      "arm": 0,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 51.137,
+        "total_s": 1038.515,
+        "decode_s": 987.378,
+        "prompt_tokens": 256271,
+        "completion_tokens": 95514,
+        "reasoning_tokens": 72958,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": 30464,
+        "pp_tps": 5011.4,
+        "tg_tps": 96.73,
+        "pp_tps_uncached": 4415.7,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "effort": "high",
+      "grade": {
+        "n_expected": 2048,
+        "n_parsed": 1941,
+        "strict_recall": 1939,
+        "missed": 109,
+        "miss_rate": 0.053223,
+        "miss_tolerance_frac": 0.0025,
+        "absent": [
+          "above-dislike",
+          "absent-sisters",
+          "advance-frightened",
+          "advance-lightning",
+          "along-bottom",
+          "apart-swiftly",
+          "arrived-cried",
+          "attached-golden",
+          "blubber-parts",
+          "bridge-punishment",
+          "cannot-bright",
+          "carried-either",
+          "catch-dressed",
+          "charge-fairly",
+          "chiefly-pause",
+          "cleared-solid",
+          "clouds-winter",
+          "concluded-promised",
+          "conduct-appears",
+          "content-numerous",
+          "copper-unknown",
+          "creature-passing",
+          "dashed-watching",
+          "declared-slightly",
+          "deemed-impatient",
+          "delight-fortnight",
+          "delighted-original",
+          "direct-spite",
+          "distance-quest",
+          "double-hinted",
+          "double-means",
+          "eight-points",
+          "employed-steady",
+          "estate-prison",
+          "except-features",
+          "eyeing-makes",
+          "fancy-softly",
+          "feels-judge",
+          "fiery-truth",
+          "fingers-fearful",
+          "friends-largest",
+          "ground-various",
+          "hammer-admiration",
+          "hands-others",
+          "harpoon-delightful",
+          "helped-resolved",
+          "horror-watch",
+          "horse-probably",
+          "hunters-contrast",
+          "ideas-cousin",
+          "interest-words",
+          "jolly-kitchen",
+          "judge-heavily",
+          "judgment-nameless",
+          "lonely-attentions",
+          "mariners-loose",
+          "marry-unless",
+          "midnight-weather",
+          "mixed-catch",
+          "mother-neither",
+          "mother-violent",
+          "naturally-whalemen",
+          "necessary-saved",
+          "nervous-doors",
+          "obliged-drawn",
+          "occasion-persons",
+          "occupied-minute",
+          "opposite-decks",
+          "pardon-floating",
+          "pardon-forge",
+          "planks-having",
+          "pointing-anxious",
+          "precious-become",
+          "pretty-curious",
+          "pursued-speak",
+          "rather-rushing",
+          "reading-darted",
+          "receiving-applied",
+          "reflection-personal",
+          "regard-planks",
+          "remarkable-concerned",
+          "request-related",
+          "resentment-officer",
+          "sailors-cover",
+          "serious-nearly",
+          "seven-notion",
+          "shipmates-assured",
+          "sister-rooms",
+          "smiled-somewhat",
+          "speech-vanity",
+          "strangely-circle",
+          "stronger-brought",
+          "supposing-sorts",
+          "taking-favour",
+          "terms-connected",
+          "terrible-running",
+          "trial-playing",
+          "under-whole",
+          "uneasy-command",
+          "upstairs-although",
+          "vanity-coronet",
+          "violent-changed",
+          "virtue-dismal",
+          "voice-appearance",
+          "waters-masts",
+          "weeks-hailed",
+          "women-later",
+          "wretched-everybody"
+        ],
+        "wrong_value": [
+          "heartily-waited"
+        ],
+        "fabricated": [
+          "pointed-anxious"
+        ],
+        "duplicates": 0,
+        "failures_by_class": {
+          "two-word-key": 109,
+          "in_interference_group": 14
+        },
+        "failures_by_decile": {
+          "3": 1,
+          "4": 2,
+          "5": 7,
+          "6": 5,
+          "7": 89,
+          "8": 5
+        },
+        "verdict": "FAIL",
+        "elapsed_s": 1038.5,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 256271,
+          "total_tokens": 351785,
+          "completion_tokens": 95514,
+          "prompt_tokens_details": {
+            "cached_tokens": 30464,
+            "created_cache_tokens": 224128
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 72958
+          }
+        },
+        "temperature": 1.0,
+        "thinking": "on",
+        "idle_gate": "unknown",
+        "test": "common-word-needle-256k",
+        "corpus": "corpus-2048-common-key-256k-s256.json",
+        "corpus_sha256": "79db17817f139b6e81c0382db3cc670cca2dd03bd72d724d281d81d8290a3aa3",
+        "answer_sha256": "1279a99ce9d656443064261efaf7dbb28685335d4f2f450ee6c1913ce3299639",
+        "reasoning_sha256": "c5336e97beb68580351821b9a304ffe036aab5f7a6e629111ad51f346ff07431",
+        "artifacts": {
+          "content": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.high.answer.txt",
+          "reasoning": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.high.reasoning.txt",
+          "raw": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.high.raw.json",
+          "grade": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.high.grade.json"
+        },
+        "token_accounting": {
+          "ok": true,
+          "status": "ok",
+          "parsed_tokens": 95512,
+          "completion_tokens": 95514,
+          "divergence": 0.0,
+          "tolerance": 0.2,
+          "method": "tokenize"
+        },
+        "haystack": {
+          "first": 0.0,
+          "last": 0.9995154745884557,
+          "gap_mean": 0.000488283084801395,
+          "gap_max": 0.0004938253234741952,
+          "gap_min": 0.00048452541154431206,
+          "hay_chars": 1075279,
+          "uniform": true
+        },
+        "out_tokens_approx": 10881,
+        "timing": {
+          "method": "stream",
+          "ttft_s": 51.137,
+          "total_s": 1038.515,
+          "decode_s": 987.378,
+          "prompt_tokens": 256271,
+          "completion_tokens": 95514,
+          "reasoning_tokens": 72958,
+          "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+          "cached_tokens": 30464,
+          "pp_tps": 5011.4,
+          "tg_tps": 96.73,
+          "pp_tps_uncached": 4415.7,
+          "lane_running_before": null,
+          "lane_running_after": null,
+          "timing_valid": null
+        },
+        "grading_stream": "content-only",
+        "found_in": {
+          "both": 1939,
+          "content_only": 0,
+          "reasoning_only": 0,
+          "neither": 109
+        },
+        "recall_content_only": 1939,
+        "recall_union": 1939,
+        "answer_omission_count": 0,
+        "answer_omission": [],
+        "position_deciles": [
+          {
+            "decile": 0,
+            "range": "0.0-0.1",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 1,
+            "range": "0.1-0.2",
+            "expected": 204,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 2,
+            "range": "0.2-0.3",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 3,
+            "range": "0.3-0.4",
+            "expected": 205,
+            "missed": 1,
+            "miss_rate": 0.0049
+          },
+          {
+            "decile": 4,
+            "range": "0.4-0.5",
+            "expected": 205,
+            "missed": 2,
+            "miss_rate": 0.0098
+          },
+          {
+            "decile": 5,
+            "range": "0.5-0.6",
+            "expected": 205,
+            "missed": 7,
+            "miss_rate": 0.0341
+          },
+          {
+            "decile": 6,
+            "range": "0.6-0.7",
+            "expected": 204,
+            "missed": 5,
+            "miss_rate": 0.0245
+          },
+          {
+            "decile": 7,
+            "range": "0.7-0.8",
+            "expected": 206,
+            "missed": 89,
+            "miss_rate": 0.432
+          },
+          {
+            "decile": 8,
+            "range": "0.8-0.9",
+            "expected": 204,
+            "missed": 5,
+            "miss_rate": 0.0245
+          },
+          {
+            "decile": 9,
+            "range": "0.9-1.0",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "arm": 1,
+      "timing": {
+        "method": "stream",
+        "ttft_s": 56.431,
+        "total_s": 774.967,
+        "decode_s": 718.536,
+        "prompt_tokens": 256272,
+        "completion_tokens": 68645,
+        "reasoning_tokens": 46266,
+        "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+        "cached_tokens": 0,
+        "pp_tps": 4541.4,
+        "tg_tps": 95.53,
+        "pp_tps_uncached": null,
+        "lane_running_before": null,
+        "lane_running_after": null,
+        "timing_valid": null
+      },
+      "effort": "xhigh",
+      "grade": {
+        "n_expected": 2048,
+        "n_parsed": 1925,
+        "strict_recall": 1925,
+        "missed": 123,
+        "miss_rate": 0.060059,
+        "miss_tolerance_frac": 0.0025,
+        "absent": [
+          "above-dislike",
+          "absolute-favourite",
+          "advance-frightened",
+          "advance-lightning",
+          "although-supposing",
+          "assurance-replied",
+          "attached-golden",
+          "avoid-retired",
+          "avoid-storm",
+          "beyond-returning",
+          "bridge-punishment",
+          "chase-delicacy",
+          "chiefly-pause",
+          "children-probably",
+          "choose-believe",
+          "cleared-solid",
+          "concerned-feared",
+          "concluded-promised",
+          "condition-servant",
+          "conduct-appears",
+          "connected-concern",
+          "content-numerous",
+          "daily-streets",
+          "debts-harpoons",
+          "declared-slightly",
+          "deemed-impatient",
+          "derived-mysterious",
+          "direct-person",
+          "dozen-false",
+          "early-midnight",
+          "eight-points",
+          "endeavour-cloak",
+          "enough-niece",
+          "especially-minds",
+          "except-features",
+          "excited-itself",
+          "fancy-softly",
+          "feelings-dragged",
+          "generous-chiefly",
+          "gentleman-finger",
+          "hands-others",
+          "happy-dying",
+          "harpoon-delightful",
+          "highly-loved",
+          "horses-caught",
+          "instant-hands",
+          "intent-advance",
+          "learn-fashion",
+          "least-ideas",
+          "locked-words",
+          "lonely-attentions",
+          "makes-ivory",
+          "manners-harpooneer",
+          "manners-watched",
+          "marked-going",
+          "marriage-weary",
+          "marry-unless",
+          "measure-claim",
+          "moreover-proved",
+          "morning-magnitude",
+          "mother-looking",
+          "mother-neither",
+          "motion-waiting",
+          "naturally-whalemen",
+          "object-seeking",
+          "occasion-persons",
+          "offered-reading",
+          "often-miles",
+          "pardon-floating",
+          "parlour-situation",
+          "passion-matters",
+          "police-ceiling",
+          "precious-become",
+          "precious-needs",
+          "precise-coarse",
+          "pretty-curious",
+          "proceed-blind",
+          "rapidly-cloth",
+          "rapidly-smoke",
+          "rather-rushing",
+          "reading-darted",
+          "recognised-fiery",
+          "report-desire",
+          "resentment-officer",
+          "resolution-breaking",
+          "rushed-troubled",
+          "serious-nearly",
+          "seven-notion",
+          "seven-reasonable",
+          "sister-rooms",
+          "situation-pitch",
+          "sooner-speak",
+          "souls-material",
+          "species-points",
+          "spoken-perfect",
+          "stage-dressing",
+          "stars-bring",
+          "starting-willing",
+          "station-rather",
+          "stone-against",
+          "stranger-visible",
+          "supposing-sorts",
+          "surely-allowed",
+          "terms-connected",
+          "thank-break",
+          "thing-personal",
+          "touched-appeared",
+          "trade-kindness",
+          "trial-playing",
+          "under-elsewhere",
+          "unless-visit",
+          "vanity-coronet",
+          "violent-changed",
+          "virtue-dismal",
+          "visit-mention",
+          "voice-appearance",
+          "waited-cleared",
+          "waited-swore",
+          "waiting-occasions",
+          "weeks-married",
+          "whenever-young",
+          "whether-forecastle",
+          "worth-boots"
+        ],
+        "wrong_value": [],
+        "fabricated": [],
+        "duplicates": 0,
+        "failures_by_class": {
+          "two-word-key": 123,
+          "in_interference_group": 14
+        },
+        "failures_by_decile": {
+          "4": 10,
+          "5": 19,
+          "6": 8,
+          "7": 41,
+          "8": 37,
+          "9": 8
+        },
+        "verdict": "FAIL",
+        "elapsed_s": 775.0,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 256272,
+          "total_tokens": 324917,
+          "completion_tokens": 68645,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "created_cache_tokens": 254592
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 46266
+          }
+        },
+        "temperature": 1.0,
+        "thinking": "on",
+        "idle_gate": "unknown",
+        "test": "common-word-needle-256k",
+        "corpus": "corpus-2048-common-key-256k-s256.json",
+        "corpus_sha256": "79db17817f139b6e81c0382db3cc670cca2dd03bd72d724d281d81d8290a3aa3",
+        "answer_sha256": "f65a8b1180d6a189fe09ade928acdc0414717675a55ab0ab29e38c3f59b81568",
+        "reasoning_sha256": "8de02d6e3823b166e9881ebdae14fa23b45d934eace374b49f69bb12d4473faa",
+        "artifacts": {
+          "content": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.xhigh.answer.txt",
+          "reasoning": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.xhigh.reasoning.txt",
+          "raw": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.xhigh.raw.json",
+          "grade": "results/needle-ladder-qwen4-35b-a3b-bf16-20261230-182956/ladder/common-word-needle-256k.xhigh.grade.json"
+        },
+        "token_accounting": {
+          "ok": true,
+          "status": "ok",
+          "parsed_tokens": 68642,
+          "completion_tokens": 68645,
+          "divergence": 0.0,
+          "tolerance": 0.2,
+          "method": "tokenize"
+        },
+        "haystack": {
+          "first": 0.0,
+          "last": 0.9995154745884557,
+          "gap_mean": 0.000488283084801395,
+          "gap_max": 0.0004938253234741952,
+          "gap_min": 0.00048452541154431206,
+          "hay_chars": 1075279,
+          "uniform": true
+        },
+        "out_tokens_approx": 10789,
+        "timing": {
+          "method": "stream",
+          "ttft_s": 56.431,
+          "total_s": 774.967,
+          "decode_s": 718.536,
+          "prompt_tokens": 256272,
+          "completion_tokens": 68645,
+          "reasoning_tokens": 46266,
+          "reasoning_tokens_source": "tokenize(content)+tokenize(reasoning)",
+          "cached_tokens": 0,
+          "pp_tps": 4541.4,
+          "tg_tps": 95.53,
+          "pp_tps_uncached": null,
+          "lane_running_before": null,
+          "lane_running_after": null,
+          "timing_valid": null
+        },
+        "grading_stream": "content-only",
+        "found_in": {
+          "both": 1916,
+          "content_only": 9,
+          "reasoning_only": 0,
+          "neither": 123
+        },
+        "recall_content_only": 1925,
+        "recall_union": 1925,
+        "answer_omission_count": 0,
+        "answer_omission": [],
+        "position_deciles": [
+          {
+            "decile": 0,
+            "range": "0.0-0.1",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 1,
+            "range": "0.1-0.2",
+            "expected": 204,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 2,
+            "range": "0.2-0.3",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 3,
+            "range": "0.3-0.4",
+            "expected": 205,
+            "missed": 0,
+            "miss_rate": 0.0
+          },
+          {
+            "decile": 4,
+            "range": "0.4-0.5",
+            "expected": 205,
+            "missed": 10,
+            "miss_rate": 0.0488
+          },
+          {
+            "decile": 5,
+            "range": "0.5-0.6",
+            "expected": 205,
+            "missed": 19,
+            "miss_rate": 0.0927
+          },
+          {
+            "decile": 6,
+            "range": "0.6-0.7",
+            "expected": 204,
+            "missed": 8,
+            "miss_rate": 0.0392
+          },
+          {
+            "decile": 7,
+            "range": "0.7-0.8",
+            "expected": 206,
+            "missed": 41,
+            "miss_rate": 0.199
+          },
+          {
+            "decile": 8,
+            "range": "0.8-0.9",
+            "expected": 204,
+            "missed": 37,
+            "miss_rate": 0.1814
+          },
+          {
+            "decile": 9,
+            "range": "0.9-1.0",
+            "expected": 205,
+            "missed": 8,
+            "miss_rate": 0.039
+          }
+        ]
+      }
+    }
+  ],
+  "jobs": {
+    "needle_gate": {
+      "arms_total": 2,
+      "arms_passed": 0,
+      "recalls": [
+        1939,
+        1925
+      ],
+      "verdicts": [
+        "FAIL",
+        "FAIL"
+      ]
+    },
+    "long_context": {
+      "ctx": 1048576,
+      "prompt_tokens": [
+        256271,
+        256272
+      ],
+      "max_prompt_tokens": 256272,
+      "pct_of_ctx": 24.4,
+      "accepted": true,
+      "finish_reasons": [
+        "stop",
+        "stop"
+      ]
+    },
+    "speed": {
+      "pp_tps": {
+        "n": 2,
+        "mean": 4776.4,
+        "sd": 235.0,
+        "min": 4541.4,
+        "max": 5011.4
+      },
+      "tg_tps": {
+        "n": 2,
+        "mean": 96.13,
+        "sd": 0.6,
+        "min": 95.53,
+        "max": 96.73
+      }
+    },
+    "kv_cache": {
+      "warm_arms": 0,
+      "cold_arms": 2,
+      "arms": [
+        {
+          "arm": 0,
+          "prompt_tokens": 256271,
+          "cached_tokens": 30464,
+          "cached_fraction": 0.11887416055659829,
+          "warm": false,
+          "finish_reason": "stop",
+          "recall": 1939,
+          "verdict": "FAIL"
+        },
+        {
+          "arm": 1,
+          "prompt_tokens": 256272,
+          "cached_tokens": 0,
+          "cached_fraction": 0.0,
+          "warm": false,
+          "finish_reason": "stop",
+          "recall": 1925,
+          "verdict": "FAIL"
+        }
+      ]
+    }
+  },
+  "grading_stream": "content-only",
+  "precheck": {
+    "test": "common-word-needle-256k",
+    "prompt_tokens": 256249,
+    "ctx": 1048576,
+    "out_margin": 1024,
+    "pin": {
+      "prompt_tokens_target": 256000,
+      "tol_frac": 0.01,
+      "drift_frac": 0.000973
+    },
+    "ok": true,
+    "verdict": "PRECHECK_OK",
+    "reason": "all pre-flight gates passed",
+    "target_prompt_tokens": 256000,
+    "target_tol_frac": 0.005,
+    "calibrated_body_chars": 1075279
+  },
+  "corpus": "corpus-2048-common-key-256k-s256.json",
+  "corpus_sha256": "79db17817f139b6e81c0382db3cc670cca2dd03bd72d724d281d81d8290a3aa3",
+  "pretest": {
+    "excerpt": {
+      "target_tokens": 32000,
+      "hay_chars": 1075279,
+      "cut_chars": 134191,
+      "prompt_tokens": 32059,
+      "subset_needles": 256
+    },
+    "rows": [
+      {
+        "effort": "high",
+        "recall": 256,
+        "n_expected": 256,
+        "verdict": "PASS",
+        "finish_reason": "stop",
+        "fatal": null,
+        "exit": 0
+      }
+    ],
+    "passed_level": "high",
+    "level_sequence": [
+      "high",
+      "xhigh"
+    ]
+  }
+}
