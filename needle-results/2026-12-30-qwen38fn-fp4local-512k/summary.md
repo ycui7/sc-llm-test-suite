@@ -61,3 +61,16 @@
 - The earlier single-rung 384K run (output-bound arms, 4-panel plot) is superseded and its PNG removed.
 
 ![needle miss rate 8K-384K](ladder/missrate.png)
+
+
+## Side-by-side vs qwen4-35b-a3b-fp4local (both HyperFlare 0.7.11 TP2, same 8K–384K ladder)
+
+![qwen38fn vs qwen4-35b fp4local side by side](qwen38fn_vs_qwen4-35b_fp4local_side_by_side.png)
+
+Recall comparison (missed %, lower is better):
+- 8K–64K: qwen38fn 0.00 % (both efforts; PASS); qwen4 0.00 % to 64K, then 0.39 % (FAIL at 64K).
+- 128K: qwen38fn 0.10 % medium / 0.39 % xhigh; qwen4 0.20 % high / 0.29 % xhigh (both PASS rung).
+- 192K: qwen38fn 0.00 % / 0.00 % PASS; qwen4 4.30 % / 5.21 % FAIL — qwen38fn wins by ~4–5 pp.
+- 256K: qwen38fn 1.76 % medium / 30.76 % xhigh; qwen4 31.49 % / 31.15 % — qwen38fn medium far better, xhigh equal to qwen4.
+- 384K: qwen38fn 35.12 % medium / 58.92 % xhigh; qwen4 59.18 % high / 48.34 % xhigh — both far below pass; medium holds up better, xhigh inverts against qwen4 high/xhigh.
+- Speed: qwen4 is faster (pp ~7.8–8.8K vs 4.4–4.8K; tg ~168–241 vs 108–132 t/s).
