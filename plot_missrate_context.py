@@ -3,8 +3,10 @@
 
 Inputs are needle result JSONs from the suite (single-arm `*.json` with an
 `arm` grade block, or effort-sweep JSONs with a `levels` block). X axis is a
-base-2 log scale over context length. Empty-content arms (no scored answer)
-are plotted at 100% missed and flagged in the footer.
+base-2 log scale over context length. Curves are continuous across the full
+8K-384K axis and connect through missing (NA) rungs, which are plotted at 100%
+missed and flagged in the footer; empty-content arms (no scored answer) are
+also plotted at 100% missed.
 
 Every panel carries provenance: engine name, source, release commit hash;
 serving GPU type and VRAM size; driver version; CUDA / ROCm / oneAPI version.
@@ -387,10 +389,12 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series,
     for i, lv in enumerate(efforts):
         color = COLORS.get(lv, (80, 80, 120))
         real = {p[0]: p for p in series.get(lv, [])}
-        real_pts = [real[c] for c in AXIS_CONTEXTS if c in real]
-        if len(real_pts) > 1:
-            draw.line([(xp(p[0]), yp(p[1])) for p in real_pts],
-                      fill=color, width=4)
+        # Continuous curve across the full 8K-384K axis: missing rungs (NA, at
+        # 100%) are connected too, so no gaps break the line.
+        line_pts = [(xp(ctx), yp(real[ctx][1] if ctx in real else 100.0))
+                    for ctx in AXIS_CONTEXTS]
+        if len(line_pts) > 1:
+            draw.line(line_pts, fill=color, width=4)
         for ctx in AXIS_CONTEXTS:
             p = real.get(ctx)
             if p is None:
@@ -501,7 +505,7 @@ def render_png(datasets, out_path, meta=None):
     f_note = _font("DejaVuSans.ttf", 15)
     draw.text((20, ph + 18),
               "Miss rate = missed/expected. Unscored: hollow, EMPTY_CONTENT at 100% "
-              "or truncated partial (*). NA = no result at 100%. X-axis fixed 8K-384K.",
+              "or truncated partial (*). NA = no result at 100% (curve connects through NA). X-axis fixed 8K-384K.",
               font=f_note, fill=(70, 70, 70))
     cy = ph + 38
     for line in wrapped:

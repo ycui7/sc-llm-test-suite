@@ -551,3 +551,11 @@ highest uncached pp (`pp_tps_uncached`, fallback `pp_tps`) and reports that arm'
 `tg_tps`. If every arm reused a cached prefix it falls back to the highest uncached pp.
 Existing plots regenerate from saved JSONs via `run_needle_length_ladder.py --replot` —
 no rerun needed. Tests: `tests/test_plot_missrate_context.py::test_collect_speed_*`.
+
+
+## 2026-12-31 — plot: continuous curves through NA rungs
+
+- `plot_missrate_context.py`: effort lines now span the full 8K-384K axis and connect through missing
+  rungs (NA, plotted at 100% hollow) instead of stopping at the last real point. Footnote updated:
+  "NA = no result at 100% (curve connects through NA)". Regenerated: glm53f partial ladder-replot
+  (64K-256K NA), qwen4 bf16 as-is (8K/16K NA), glm53f interim 7/8.
