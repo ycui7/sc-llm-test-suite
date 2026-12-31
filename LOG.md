@@ -559,3 +559,11 @@ no rerun needed. Tests: `tests/test_plot_missrate_context.py::test_collect_speed
   rungs (NA, plotted at 100% hollow) instead of stopping at the last real point. Footnote updated:
   "NA = no result at 100% (curve connects through NA)". Regenerated: glm53f partial ladder-replot
   (64K-256K NA), qwen4 bf16 as-is (8K/16K NA), glm53f interim 7/8.
+
+
+## 2026-12-31 — combined gx10 needle overview (4 models / 5 plots)
+
+- `plot_missrate_context.py`: `render_png(..., cols=N)` grid layout (2-col x 3-row for 5 panels); existing single-row
+  behavior unchanged when cols is omitted.
+- New figure `needle-results/2026-12-30-gx10-needle-all-models/gx10_needle_all_models_5_plots.png`: ds41f, qwen38fn,
+  qwen4 QAD, qwen4 bf16, glm53f (interim: 384K high measured 0.03 %, max arm in flight -> NA).

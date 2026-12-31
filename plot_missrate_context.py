@@ -462,10 +462,13 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series,
             cy += 17
 
 
-def render_png(datasets, out_path, meta=None):
+def render_png(datasets, out_path, meta=None, cols=None):
     from PIL import Image
     panels = len(datasets)
     pw, ph = 1200, 920
+    cols = cols or panels
+    cols = max(1, min(cols, panels))
+    rows = (panels + cols - 1) // cols
     footer_lines = []
     for item in datasets:
         speeds = item[4] if len(item) > 4 else None
@@ -488,26 +491,28 @@ def render_png(datasets, out_path, meta=None):
         cur = ""
         for word in text.split(" "):
             cand = (cur + " " + word).strip()
-            if cur and f_speed.getlength(cand) > pw * panels - 40:
+            if cur and f_speed.getlength(cand) > pw * cols - 40:
                 wrapped.append(cur)
                 cur = word
             else:
                 cur = cand
         if cur:
             wrapped.append(cur)
-    img = Image.new("RGB", (pw * panels, ph + 55 + len(wrapped) * 19), (255, 255, 255))
+    body_h = ph * rows
+    img = Image.new("RGB", (pw * cols, body_h + 55 + len(wrapped) * 19), (255, 255, 255))
     for i, item in enumerate(datasets):
         title, series = item[0], item[1]
         corpora = item[2] if len(item) > 2 else []
         panel_meta = item[3] if len(item) > 3 else meta
-        _draw_panel(img, i * pw, 0, pw, ph, title, series, corpora, panel_meta)
+        col_i, row_i = i % cols, i // cols
+        _draw_panel(img, col_i * pw, row_i * ph, pw, ph, title, series, corpora, panel_meta)
     draw = __import__("PIL.ImageDraw", fromlist=["ImageDraw"]).Draw(img)
     f_note = _font("DejaVuSans.ttf", 15)
-    draw.text((20, ph + 18),
+    draw.text((20, body_h + 18),
               "Miss rate = missed/expected. Unscored: hollow, EMPTY_CONTENT at 100% "
               "or truncated partial (*). NA = no result at 100% (curve connects through NA). X-axis fixed 8K-384K.",
               font=f_note, fill=(70, 70, 70))
-    cy = ph + 38
+    cy = body_h + 38
     for line in wrapped:
         draw.text((20, cy), line, font=f_speed, fill=(70, 70, 70))
         cy += 19
