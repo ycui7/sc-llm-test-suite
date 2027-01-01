@@ -3,10 +3,11 @@
 
 Inputs are needle result JSONs from the suite (single-arm `*.json` with an
 `arm` grade block, or effort-sweep JSONs with a `levels` block). X axis is a
-base-2 log scale over context length. Curves are continuous across the full
-8K-384K axis and connect through missing (NA) rungs, which are plotted at 100%
-missed and flagged in the footer; empty-content arms (no scored answer) are
-also plotted at 100% missed.
+base-2 log scale over context length. A run that executed but produced no
+scored result (empty content / unscored / truncated-only) is plotted as a
+100% miss sample with a hollow marker and connected to the curve. A context
+that did not run is classified "not run" and omitted — no point and no curve
+segment for it. The fixed 8K-384K axis still shows every tick.
 
 Every panel carries provenance: engine name, source, release commit hash;
 serving GPU type and VRAM size; driver version; CUDA / ROCm / oneAPI version.
@@ -49,6 +50,9 @@ COLORS = {
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
 META_FIELDS = ("engine_name", "engine_source", "engine_commit",
                "gpu_type", "gpu_vram", "driver", "cuda", "rocm", "oneapi")
+PLOT_NOTE = ("Miss rate = missed/expected. Hollow = run with no result "
+             "(100% miss) or * truncated partial. Not run = omitted "
+             "(no data point). X-axis fixed 8K-384K.")
 
 
 def _meta_get(meta, key):
@@ -164,11 +168,64 @@ def _partial_truncated(path, d, ctx, expected):
         return None
 
 
+def _ctx_from_label(label):
+    """Parse a ladder run label ('8K', '128K') into the plot context key."""
+    if not isinstance(label, str):
+        return None
+    s = label.strip().upper()
+    if s.endswith("K"):
+        s = s[:-1]
+    try:
+        ctx = int(float(s))
+    except ValueError:
+        return None
+    return ctx if ctx in AXIS_CONTEXTS else None
+
+
+def _ladder_efforts(ladder, series):
+    """Effort names for a ladder's run-without-result samples."""
+    raw = ladder.get("effort_list")
+    if isinstance(raw, str):
+        names = [x.strip() for x in raw.split(",") if x.strip()]
+        if names:
+            return names
+    if isinstance(raw, list):
+        names = [str(x).strip() for x in raw if str(x).strip()]
+        if names:
+            return names
+    if series:
+        return list(series.keys())
+    return ["no result"]
+
+
+def series_points(series, effort):
+    """Measured points for one effort, sorted by context; absent rungs omitted.
+
+    A point present in the series (including a 100% miss point from a run with
+    no scored result) is kept and connected. A context with no point is a test
+    that did not run and is omitted — never synthesized as NA/100%.
+    """
+    real = {p[0]: p for p in series.get(effort, [])}
+    return [(ctx, real[ctx][1],
+             bool(real[ctx][2]) if len(real[ctx]) > 2 else False)
+            for ctx in sorted(real) if ctx in AXIS_CONTEXTS]
+
+
 def collect_series(pattern):
     """Return {effort: [(context_k, miss_pct, partial), ...]} sorted by context."""
     out = {}
+    ladder = None
     for path in sorted(glob.glob(pattern)):
         base = os.path.basename(path)
+        if base == "ladder.json":
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    d = json.load(fh)
+                if isinstance(d, dict):
+                    ladder = d
+            except Exception:
+                pass
+            continue
         m = CTX_RE.search(base)
         if not m:
             continue
@@ -199,6 +256,25 @@ def collect_series(pattern):
                 partial = True
         out.setdefault(effort, []).append(
             (ctx, _miss_pct(rec, n), partial))
+    if isinstance(ladder, dict):
+        efforts = _ladder_efforts(ladder, out)
+        for run in ladder.get("runs") or []:
+            if not isinstance(run, dict):
+                continue
+            ctx = _ctx_from_label(run.get("label"))
+            if ctx is None:
+                continue
+            result_json = run.get("result_json") or ""
+            no_result = (bool(run.get("instrument"))
+                         or run.get("verdict") == "INSTRUMENT"
+                         or not result_json
+                         or not os.path.exists(result_json))
+            if not no_result:
+                continue
+            for lv in efforts:
+                pts = out.setdefault(lv, [])
+                if not any(p[0] == ctx for p in pts):
+                    pts.append((ctx, 100.0, False))
     for lv in out:
         out[lv].sort(key=lambda x: x[0])
     return out
@@ -385,41 +461,26 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series,
     leg_y = y_top + 14
     used_rows = 0
     has_unscored = False
-    has_na = False
     for i, lv in enumerate(efforts):
         color = COLORS.get(lv, (80, 80, 120))
-        real = {p[0]: p for p in series.get(lv, [])}
-        # Continuous curve across the full 8K-384K axis: missing rungs (NA, at
-        # 100%) are connected too, so no gaps break the line.
-        line_pts = [(xp(ctx), yp(real[ctx][1] if ctx in real else 100.0))
-                    for ctx in AXIS_CONTEXTS]
+        # Plot only measured points. A run with no scored result is a
+        # measured 100% miss point and stays connected; a rung that did not
+        # run has no point and no marker.
+        pts = series_points(series, lv)
+        line_pts = [(xp(ctx), yp(pct)) for ctx, pct, _partial in pts]
         if len(line_pts) > 1:
             draw.line(line_pts, fill=color, width=4)
-        for ctx in AXIS_CONTEXTS:
-            p = real.get(ctx)
-            if p is None:
-                has_na = True
-                is_na = True
-                pct = 100.0
-                partial = False
-            else:
-                is_na = False
-                pct = p[1]
-                partial = bool(p[2]) if len(p) > 2 else False
+        for ctx, pct, partial in pts:
             x, y = xp(ctx), yp(pct)
-            hollow = is_na or partial or pct >= 99.9
-            marker_color = (140, 140, 140) if is_na else color
-            _marker(x, y, i, marker_color, hollow=hollow)
+            hollow = partial or pct >= 99.9
+            _marker(x, y, i, color, hollow=hollow)
             left_right = 1 if i % 2 == 0 else -1
             tx = x + 10 * left_right
             ty = y - 20 if y > y_top + 34 else y + 10
-            if is_na:
-                text = "NA"
-            else:
-                text = _fmt_pct(pct) + ("*" if partial else "")
-                if hollow:
-                    has_unscored = True
-            draw.text((tx, ty), text, font=f_small, fill=marker_color,
+            text = _fmt_pct(pct) + ("*" if partial else "")
+            if hollow:
+                has_unscored = True
+            draw.text((tx, ty), text, font=f_small, fill=color,
                       anchor="la" if left_right > 0 else "ra")
         # legend entry
         ly = leg_y + used_rows * 27
@@ -427,19 +488,13 @@ def _draw_panel(img, offset_x, offset_y, width, height, title, series,
         _marker(leg_x + 17, ly + 9, i, color)
         draw.text((leg_x + 45, ly + 2), lv, font=f_tick, fill=fg)
         used_rows += 1
-    # hollow-marker legend keys
+    # hollow-marker legend key
     if has_unscored:
         ly = leg_y + used_rows * 27 + 5
         draw.ellipse([leg_x + 10, ly, leg_x + 24, ly + 14], outline=(90, 90, 90),
                      width=3, fill=bg)
-        draw.text((leg_x + 45, ly - 3), "UNSCORED / PARTIAL (100% or *)",
-                  font=f_tick, fill=fg)
-        used_rows += 1
-    if has_na:
-        ly = leg_y + used_rows * 27 + 5
-        draw.ellipse([leg_x + 10, ly, leg_x + 24, ly + 14], outline=(140, 140, 140),
-                     width=3, fill=bg)
-        draw.text((leg_x + 45, ly - 3), "NA (no result, at 100%)",
+        draw.text((leg_x + 45, ly - 3),
+                  "RUN, NO RESULT = 100% miss (hollow) · * partial",
                   font=f_tick, fill=fg)
 
     # corpus filenames at the bottom of each panel
@@ -508,9 +563,7 @@ def render_png(datasets, out_path, meta=None, cols=None):
         _draw_panel(img, col_i * pw, row_i * ph, pw, ph, title, series, corpora, panel_meta)
     draw = __import__("PIL.ImageDraw", fromlist=["ImageDraw"]).Draw(img)
     f_note = _font("DejaVuSans.ttf", 15)
-    draw.text((20, body_h + 18),
-              "Miss rate = missed/expected. Unscored: hollow, EMPTY_CONTENT at 100% "
-              "or truncated partial (*). NA = no result at 100% (curve connects through NA). X-axis fixed 8K-384K.",
+    draw.text((20, body_h + 18), PLOT_NOTE,
               font=f_note, fill=(70, 70, 70))
     cy = body_h + 38
     for line in wrapped:

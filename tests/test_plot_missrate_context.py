@@ -146,6 +146,44 @@ class TestPlotMissrateContext(unittest.TestCase):
         self.assertIn("VRAM: not recorded", lines3[1])
         self.assertIn("CUDA/ROCm/oneAPI: not recorded", lines3[1])
 
+    def test_series_points_omits_contexts_that_did_not_run(self):
+        series = {"high": [(32, 0.0, False)]}
+        self.assertEqual(pm.series_points(series, "high"),
+                         [(32, 0.0, False)])
+
+    def test_series_points_keeps_run_without_result_at_100_percent(self):
+        series = {"high": [(32, 0.0, False), (128, 100.0, False)]}
+        self.assertEqual(pm.series_points(series, "high"),
+                         [(32, 0.0, False), (128, 100.0, False)])
+
+    def test_collect_series_marks_ladder_instrument_run_as_100_miss(self):
+        with tempfile.TemporaryDirectory() as d:
+            ladder = {"effort_list": "high", "runs": [
+                {"label": "64K", "verdict": "INSTRUMENT", "instrument": True,
+                 "result_json": os.path.join(d, "missing.json"),
+                 "instrument_error": "no result json written"}]}
+            with open(os.path.join(d, "ladder.json"), "w") as f:
+                json.dump(ladder, f)
+            series = pm.collect_series(os.path.join(d, "*.json"))
+            self.assertEqual(series["high"], [(64, 100.0, False)])
+
+    def test_collect_series_omits_ladder_rungs_that_did_not_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "quick-needle-8k.json"), "w") as f:
+                json.dump({"levels": {"high": {"recall": 64, "n_expected": 64,
+                                               "verdict": "PASS"}}}, f)
+            ladder = {"runs": [{"label": "8K", "verdict": "PASS",
+                                "result_json": os.path.join(d, "quick-needle-8k.json")}]}
+            with open(os.path.join(d, "ladder.json"), "w") as f:
+                json.dump(ladder, f)
+            series = pm.collect_series(os.path.join(d, "*.json"))
+            self.assertEqual(pm.series_points(series, "high"), [(8, 0.0, False)])
+
+    def test_plot_note_marks_not_run_as_omitted_not_na(self):
+        self.assertNotIn("NA (", pm.PLOT_NOTE)
+        self.assertIn("not run", pm.PLOT_NOTE.lower())
+        self.assertIn("omitted", pm.PLOT_NOTE.lower())
+
     def test_plot_results_dir_emits_png_for_full_run(self):
         try:
             import PIL  # noqa: F401

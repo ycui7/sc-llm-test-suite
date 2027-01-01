@@ -162,3 +162,10 @@ python3 run_needle_length_ladder.py --replot --out-dir <results>/ladder [--plot-
 The four-panel `plot_needles_v2.py` figure has been REMOVED from the suite (owner
 directive 2026-12-30). `missrate.png` from the context ladder is the only needle
 plot this suite produces.
+
+**Not run vs run without result (owner directive 2026-12-31):** a test that ran but
+produced no scored result (`EMPTY_CONTENT`, unscored, or a ladder run with no result
+JSON) is classified as a **100% miss** sample — hollow marker at 100%, connected to
+its curve. A context that did **not run** is classified **not run** and its data
+point is omitted — no NA marker, no synthetic 100% point, no curve segment. The
+8K–384K axis ticks still always show.

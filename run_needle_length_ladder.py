@@ -4,7 +4,7 @@
 The 8K/16K/32K/64K rungs are the vendored quick excerpt tests (exact planted
 needle counts 64/128/256/512, approximate context length, no calibration pin);
 the 128K/192K/256K/384K rungs are the calibrated prompt-length ladder. One run
-covers the full 8K-384K plot axis so the miss-rate plot has no NA at short
+covers the full 8K-384K plot axis; not-run rungs are omitted from the curve
 contexts. Each rung's verdict is recorded into one ladder JSON so failing
 context lengths are explicit. Quick rungs skip the 32K pretest ramp (they are
 already short-context checks).

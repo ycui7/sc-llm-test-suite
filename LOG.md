@@ -567,3 +567,17 @@ no rerun needed. Tests: `tests/test_plot_missrate_context.py::test_collect_speed
   behavior unchanged when cols is omitted.
 - New figure `needle-results/2026-12-30-gx10-needle-all-models/gx10_needle_all_models_5_plots.png`: ds41f, qwen38fn,
   qwen4 QAD, qwen4 bf16, glm53f (interim: 384K high measured 0.03 %, max arm in flight -> NA).
+
+## 2026-12-31 — NA distinction: run-without-result vs not-run (owner directive)
+
+- `plot_missrate_context.py`: removed synthetic NA-at-100% points for rungs with no data.
+  A run that executed but has no scored result (`EMPTY_CONTENT`/unscored arm, or a ladder run
+  recorded without a result JSON) is classified as a **100% miss** sample — hollow point at 100%,
+  connected to its curve. A rung that did not run is **not run** and its data point is omitted;
+  the fixed 8K–384K axis ticks remain. Legend/footer updated (`PLOT_NOTE`).
+- `collect_series()` now consumes `ladder.json` run records to inject 100% miss for INSTRUMENT /
+  no-result runs; `series_points()` gives the measured-only points used by the renderer.
+- Tests: `tests/test_plot_missrate_context.py` 5 new tests (17 in file, full suite 179 OK),
+  added after first observing them fail (TDD).
+- Skill `needle-retrieval-testing` reference `references/missrate-reporting-plot.md` updated with
+  the owner ruling. README plot section updated.
