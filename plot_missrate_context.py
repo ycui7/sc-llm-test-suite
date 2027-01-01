@@ -37,6 +37,9 @@ AXIS_CONTEXTS = [8, 16, 32, 64, 128, 192, 256, 384]
 CTX_RE = re.compile(
     r"-(8k|16k|32k|64k|128k|192k|256k|384k)(?:-([a-z0-9_]+)){0,4}\.json$"
 )
+GRADE_RE = re.compile(
+    r"-(8k|16k|32k|64k|128k|192k|256k|384k)\.([a-z0-9_]+)\.grade\.json$"
+)
 EFFORT_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 COLORS = {
     "off": (120, 120, 120),
@@ -227,9 +230,12 @@ def collect_series(pattern):
                 pass
             continue
         m = CTX_RE.search(base)
-        if not m:
+        gm = GRADE_RE.search(base)
+        if not m and not gm:
             continue
-        ctx = int(m.group(1)[:-1])
+        mm = m or gm
+        assert mm is not None
+        ctx = int(mm.group(1)[:-1])
         try:
             with open(path, encoding="utf-8") as fh:
                 d = json.load(fh)
@@ -243,8 +249,22 @@ def collect_series(pattern):
                     (ctx, _miss_pct(r.get("recall"), n), False))
             continue
         if d.get("arm") is None:
+            # Per-effort grade written before the runner could assemble the
+            # aggregate result JSON (e.g. interrupted during the last arm).
+            # Recover the measured arm so a completed point is never dropped.
+            if not gm:
+                continue
+            ctx = int(gm.group(1)[:-1])
+            effort = gm.group(2)
+            rec = d.get("recall_content_only")
+            if rec is None:
+                rec = d.get("strict_recall")
+            n = d.get("n_expected") or N_EXPECT.get(ctx)
+            partial = d.get("finish_reason") == "length"
+            out.setdefault(effort, []).append(
+                (ctx, _miss_pct(rec, n), partial))
             continue
-        effort = m.group(2) or d.get("reasoning_effort") or "default"
+        effort = (m.group(2) if m else None) or d.get("reasoning_effort") or "default"
         g = (d.get("arm") or {}).get("grade") or {}
         n = g.get("n_expected") or N_EXPECT.get(ctx)
         rec = g.get("strict_recall")
@@ -284,7 +304,8 @@ def collect_corpora(pattern):
     """Return sorted corpus filenames referenced by the result JSONs."""
     out = set()
     for path in sorted(glob.glob(pattern)):
-        if not CTX_RE.search(os.path.basename(path)):
+        base = os.path.basename(path)
+        if not CTX_RE.search(base) and not GRADE_RE.search(base):
             continue
         try:
             with open(path, encoding="utf-8") as fh:
@@ -318,9 +339,12 @@ def collect_speed(pattern):
     for path in sorted(glob.glob(pattern)):
         base = os.path.basename(path)
         m = CTX_RE.search(base)
-        if not m:
+        gm = GRADE_RE.search(base)
+        if not m and not gm:
             continue
-        ctx = int(m.group(1)[:-1])
+        mm2 = m or gm
+        assert mm2 is not None
+        ctx = int(mm2.group(1)[:-1])
         try:
             with open(path, encoding="utf-8") as fh:
                 d = json.load(fh)
@@ -332,10 +356,11 @@ def collect_speed(pattern):
                 if isinstance(a, dict) and isinstance(a.get("timing"), dict):
                     arms.append((a.get("effort") or "default", a["timing"]))
         elif isinstance(d.get("arm"), dict) and isinstance(d["arm"].get("timing"), dict):
-            eff = m.group(2) or d.get("reasoning_effort") or "default"
+            eff = (m.group(2) if m else None) or d.get("reasoning_effort") or "default"
             arms.append((eff, d["arm"]["timing"]))
         elif isinstance(d.get("timing"), dict):
-            arms.append((m.group(2) or "default", d["timing"]))
+            arms.append(((m.group(2) if m else None) or (gm.group(2) if gm else None)
+                         or "default", d["timing"]))
         for eff, t in arms:
             pp = t.get("pp_tps_uncached")
             if pp is None:

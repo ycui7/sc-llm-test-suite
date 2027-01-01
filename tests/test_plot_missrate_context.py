@@ -64,6 +64,34 @@ class TestPlotMissrateContext(unittest.TestCase):
             self.assertEqual(series["high"],
                              [(32, (256 - 115) / 256 * 100.0, True)])
 
+    def test_collect_series_falls_back_to_grade_json_without_aggregate(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "common-word-needle-384k.high.grade.json")
+            with open(p, "w") as f:
+                json.dump({"recall_content_only": 3071, "n_expected": 3072,
+                           "verdict": "PASS", "finish_reason": "stop"}, f)
+            p2 = os.path.join(d, "common-word-needle-384k.high.raw.json")
+            with open(p2, "w") as f:
+                json.dump({"object": "chat.completion"}, f)
+            p3 = os.path.join(d, "common-word-needle-384k.pretest.high.grade.json")
+            with open(p3, "w") as f:
+                json.dump({"recall_content_only": 256, "n_expected": 256}, f)
+            series = pm.collect_series(os.path.join(d, "*.json"))
+            self.assertEqual(list(series), ["high"])
+            self.assertEqual(series["high"], [(384, (3072 - 3071) / 3072 * 100.0, False)])
+
+    def test_collect_speed_falls_back_to_grade_json_timing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "common-word-needle-384k.high.grade.json")
+            with open(p, "w") as f:
+                json.dump({"timing": {"pp_tps": 2286.7, "pp_tps_uncached": 2286.7,
+                                      "tg_tps": 60.62, "cached_tokens": 9,
+                                      "prompt_tokens": 384089}}, f)
+            speeds = pm.collect_speed(os.path.join(d, "*.json"))
+            self.assertEqual(speeds[384]["effort"], "high")
+            self.assertAlmostEqual(speeds[384]["pp"], 2286.7)
+            self.assertAlmostEqual(speeds[384]["tg"], 60.62)
+
     def test_miss_rate_curve_points_sorted_by_context(self):
         with tempfile.TemporaryDirectory() as d:
             for ctx, rec in (("128k", 992), ("32k", 256)):
